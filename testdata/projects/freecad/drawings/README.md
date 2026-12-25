@@ -11,6 +11,14 @@ FreeCAD and accepted by the Engine CLI in
 - `input/model.FCStd` is the corresponding committed FreeCAD source fixture
   (`single-page.FCStd` or `multiple-pages.FCStd`) copied to the
   project-relative path declared by `prm.project.json`.
+- The zero-drawing rehearsal capture is the committed `rehearsal/canonical-lifecycle`
+  project, whose capture declares `"drawings":[]`.
 
-They are consumed by explicit Engine acceptance tests only and are not
-automatically scanned by the DSL smoke or break matrices.
+They are consumed by explicit Engine acceptance tests and by the opt-in complete
+real-FreeCAD rehearsal; they are not automatically scanned by the DSL smoke or
+break matrices.
+
+Supported drawing capture in v1.0 is the FreeCAD-emitted `embedded` topology
+only. `separate` resource topology remains an Engine contract boundary exercised
+by Engine fixtures, not a FreeCAD capture claim. Drawing layout automation and
+PDF/STEP/export semantics remain deferred and are not proven by these fixtures.
