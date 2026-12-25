@@ -164,6 +164,33 @@ inputs. Operational paths, timestamps, and raw `.FCStd` archive bytes are not
 claimed byte-identical across runs; persisted-result digests are checked against
 each run's actual attempt source instead.
 
+## Final phase closure audit
+
+The phase closure audit verifies this rehearsed foundation without adding new
+behavior during closure:
+
+- full Engine unit/package tests, `go vet`, and wrapper unit tests pass;
+- two complete-real wrapper runs from fresh clean workspaces pass report
+  validation, required scenario checks, fixture/source hash checks, determinism
+  assertions, and canonical contract filename inventories;
+- repeated runs in each workspace preserve Engine-owned deterministic surfaces;
+  plan/job identities may differ across relocated workspaces under the
+  documented operational-path non-claim, so cross-workspace comparison uses
+  normalized semantic/provenance surfaces rather than raw report bytes;
+- failure artifacts preserve source and attempt bytes, emit no observation or
+  verification records for failed attempts, and retain exact raw report/result
+  provenance with typed stage/class values;
+- output trees contain only canonical `prm.*.json` contract names with no
+  deprecated, dual-read, or transitional compatibility path;
+- Markdown links and code fences pass across Engine, FreeCAD, and
+  `parametron-docs`, and synchronized documentation retains the explicit
+  non-claims and documented blockers.
+
+Discoveries that require behavior changes are returned to their owning task
+rather than fixed in a closure audit. Phase `#27` is closed only after every
+exit criterion is verified, all synchronized documentation PRs are merged, and
+the user approves closure.
+
 ## Non-claims and supported boundaries
 
 - Persisted `.FCStd` archive bytes are not byte-deterministic and are not
