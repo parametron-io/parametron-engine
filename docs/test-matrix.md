@@ -174,6 +174,21 @@ remain deferred to `parametron-strategy#7` and `#8`; v1.0 adds no drawing DSL
 target, no `captureToSemantic.drawings` policy, and no `ReferenceKindDrawing`
 traversal mapping.
 
+## Synchronized real capture fixture coverage
+
+The canonical lifecycle and metadata coexistence capture projects are committed
+verbatim under `testdata/projects/freecad/rehearsal/` with their source
+`.FCStd` fixtures and provenance hashes in the repository-local
+`rehearsal/README.md`.
+
+| Permanent test | Verification responsibility |
+|:---------------|:----------------------------|
+| `cmd/parametron/real_capture_fixtures_test.go` | Both project entrypoints validate each synchronized fixture repeatedly without structural repair; capture `sourceDocument.fingerprint` agrees with the LFS-fetched source bytes; fixture roots contain only canonical active `prm.*.json` contract filenames; README records every copied file's SHA-256 |
+| `internal/engine/semantic/real_capture_fixtures_test.go` | Canonical lifecycle and metadata coexistence captures project deterministically into `semantic.Model`; repeated and reordered capture input produces byte-stable canonical JSON; metadata identity, value kinds, native types, and ownership stay explicit; native-only selectors stay out of semantic JSON |
+
+These are non-live Engine ingestion and projection tests; real FreeCAD execution
+belongs to the opt-in rehearsal coverage.
+
 ## Multi-outcome engineering observation coverage
 
 Permanent tests prove the removal of the single-eligible-outcome evidence-loss
