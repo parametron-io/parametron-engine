@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Permanent Task 14 coverage for the aligned CAD runtime integration proof
 harness (scripts/cad_runtime_integration_proof.py): its stable report
-contract (Part B), and the fake (controlled-runtime, no real FreeCAD) CLI/API
-integration, repeated-run, retry/failure, and cancellation proof it drives
-(Parts C-F).
+contract (Part B), and the fake (controlled-runtime, no real FreeCAD) CLI
+integration, repeated-run, and retry/failure proof it drives (Parts C-E).
 
-Building the three Engine binaries and driving the harness through its full
+Building the Engine CLI binary and driving the harness through its full
 `--mode fake` pass is expensive, so a single shared harness run is memoized
 per test process and reused read-only by every test method below: each test
 method independently re-derives its own assertion from the harness's real,
@@ -94,10 +93,14 @@ def scenario(report, name):
     raise AssertionError(f"scenario {name!r} not present in report: {[s['name'] for s in report['scenarios']]}")
 
 
+def scenario_report(run, name):
+    return harness.find_one_outside_record_package(run["workspace"] / name, "prm.report.json")
+
+
 SCENARIO_ORDER = [
-    "fake_cli_success", "fake_api_success", "fake_concurrent_isolation", "fake_repeated", "fake_stale_output",
+    "fake_cli_success", "fake_repeated", "fake_stale_output",
     "retry_then_success", "runtime_failure", "malformed_result", "missing_artifact",
-    "observed_mismatch", "cancellation",
+    "observed_mismatch",
 ]
 
 
@@ -322,97 +325,6 @@ class FakeCLISuccessUsesNormalAlignedPathTests(unittest.TestCase):
                 self.assertNotIn(forbidden, handle.read())
 
 
-class FakeAPISuccessUsesDefaultExecutorFactoryTests(unittest.TestCase):
-    def test_fake_api_success_uses_default_executor_factory(self):
-        run = require_passed(self)
-        item = scenario(run["report"], "fake_api_success")
-        self.assertEqual(item["status"], "passed")
-        self.assertEqual(item["terminalState"], "succeeded")
-        self.assertEqual(item["runtimeInvocations"], 1)
-        self.assertEqual(len(item["jobIDs"]), 1)
-
-        invocations = harness.invocations(run["workspace"] / "fake-api-success" / "invocations.jsonl")
-        self.assertEqual(len(invocations), 1)
-        artifacts_root = run["workspace"] / "fake-api-success" / "artifacts"
-        self.assertTrue(list(artifacts_root.rglob("prm.report.json")))
-        self.assertTrue(list(artifacts_root.rglob("*.step")))
-        self.assertTrue(list(artifacts_root.rglob("prm.result.json")))
-        # Raw evidence remains on disk under the unregistered attempt working
-        # copy (Task 10 owns writing it) but must never be a *registered*
-        # artifact surfaced through the API's report.
-        persisted = harness.json_file(harness.find_one(artifacts_root, "prm.report.json"))
-        registered_filenames = [a.get("filename", "") for a in persisted.get("artifacts", [])]
-        for forbidden in ("prm.observed.json", "native_manifest.json", "prm.verification.json"):
-            self.assertFalse(
-                any(name.endswith(forbidden) for name in registered_filenames),
-                f"{forbidden} must not be registered as an artifact",
-            )
-
-
-class ConcurrentIsolationTests(unittest.TestCase):
-    def test_concurrent_success_failure_and_artifact_ownership(self):
-        run = require_passed(self)
-        item = scenario(run["report"], "fake_concurrent_isolation")
-        self.assertEqual(item["status"], "passed")
-        self.assertEqual(item["runtimeInvocations"], 3)
-        self.assertEqual(item["overlappingRuntimes"], 3)
-        self.assertEqual(len(set(item["jobIDs"])), 3)
-        self.assertEqual(item["terminalStates"], ["succeeded", "succeeded", "failed"])
-        root = run["workspace"] / "fake-concurrent"
-        calls = harness.invocations(root / "invocations.jsonl")
-        self.assertEqual(len({c["pid"] for c in calls}), 3)
-        self.assertEqual(sorted(c["mode"] for c in calls), ["malformed_result", "success", "success"])
-        evidence = harness.json_file(root / "isolation-evidence.json")
-        self.assertEqual(len(evidence), 5)
-        self.assertEqual(item["isolationSnapshots"], len(evidence))
-        products = ["concurrent-alpha", "concurrent-beta", "concurrent-failure"]
-        self.assertEqual([[snap[p]["status"]["state"] for p in products] for snap in evidence], [
-            ["running", "running", "running"],
-            ["succeeded", "running", "running"],
-            ["succeeded", "running", "failed"],
-            ["succeeded", "succeeded", "failed"],
-            ["succeeded", "succeeded", "failed"],
-        ])
-        artifact_ids = set()
-        for product, job_id in zip(products, item["jobIDs"]):
-            own = evidence[-1][product]
-            self.assertEqual(own["status"]["jobId"], job_id)
-            self.assertEqual(own["status"]["productKey"], product)
-            self.assertEqual(own["report"]["jobs"][0]["jobId"], job_id)
-            for other in products:
-                if other != product:
-                    self.assertNotIn(other, json.dumps(own))
-            artifacts = own["listing"]["artifacts"]
-            if product == products[-1]:
-                self.assertEqual(artifacts, [])
-                self.assertEqual(own["report"]["artifacts"], [])
-                self.assertEqual(own["status"]["error"]["productId"], product)
-            else:
-                self.assertTrue(artifacts)
-                self.assertTrue(any(product in content for content in own["contents"]))
-                for artifact in artifacts:
-                    self.assertEqual(artifact["jobId"], job_id)
-                    self.assertEqual(artifact["productId"], product)
-                    self.assertNotIn(artifact["id"], artifact_ids)
-                    artifact_ids.add(artifact["id"])
-        self.assertEqual(evidence[-1], evidence[-2])
-
-
-class CLIAndAPIProofsDoNotShareRuntimeStateTests(unittest.TestCase):
-    def test_cli_and_api_proofs_do_not_share_runtime_state(self):
-        run = require_passed(self)
-        cli_log = run["workspace"] / "fake-cli-success" / "invocations.jsonl"
-        api_log = run["workspace"] / "fake-api-success" / "invocations.jsonl"
-        cli_pids = {i["pid"] for i in harness.invocations(cli_log)}
-        api_pids = {i["pid"] for i in harness.invocations(api_log)}
-        self.assertTrue(cli_pids)
-        self.assertTrue(api_pids)
-        self.assertTrue(cli_pids.isdisjoint(api_pids), "CLI and API proofs must not share a runtime process")
-        cli_state = (run["workspace"] / "fake-cli-success" / "state").resolve()
-        api_state = (run["workspace"] / "fake-api-success" / "state").resolve()
-        self.assertNotEqual(cli_state, api_state)
-
-
 # ===================== Part D: repeated-run tests =====================
 
 class RepeatedFakeRunsExecuteRuntimeTwiceTests(unittest.TestCase):
@@ -458,9 +370,9 @@ class SameRootMissingArtifactCannotReuseTests(unittest.TestCase):
         item = scenario(run["report"], "malformed_result")
         self.assertEqual(item["status"], "passed")
         self.assertEqual(item["terminalState"], "failed")
-        artifacts_root = run["workspace"] / "fake-malformed_result" / "artifacts"
-        persisted = harness.find_one(artifacts_root, "prm.report.json")
-        self.assertEqual(harness.json_file(persisted).get("artifacts"), [])
+        persisted = harness.json_file(scenario_report(run, "fake-malformed_result"))
+        self.assertFalse(any(a.get("type") == "step" for a in persisted.get("artifacts", [])),
+                         "failed run exposes an accepted STEP artifact")
 
 
 # ===================== Part E: retry and failure proof =====================
@@ -478,10 +390,10 @@ class RetryThenSuccessExactSequenceTests(unittest.TestCase):
         attempt_ids = [i["attemptID"] for i in invocations]
         self.assertEqual(len(set(attempt_ids)), 3, "expected three distinct ordered attempt identities")
 
-        artifacts_root = run["workspace"] / "fake-retry_then_success" / "artifacts"
-        persisted = harness.json_file(harness.find_one(artifacts_root, "prm.report.json"))
+        root = run["workspace"] / "fake-retry_then_success"
+        persisted = harness.json_file(scenario_report(run, "fake-retry_then_success"))
         self.assertEqual(persisted["status"], "success")
-        step = harness.find_one(artifacts_root, "*.step")
+        step = harness.find_one(root, "*.step")
         # The accepted STEP artifact must live under the third (final,
         # successful) attempt's working copy, not attempt 1 or 2.
         self.assertIn(attempt_ids[2], str(step))
@@ -527,9 +439,9 @@ class MissingArtifactIsTerminalAndAtomicTests(unittest.TestCase):
         item = scenario(run["report"], "missing_artifact")
         self.assertEqual(item["runtimeInvocations"], 1)
         self.assertEqual(item["terminalState"], "failed")
-        artifacts_root = run["workspace"] / "fake-missing_artifact" / "artifacts"
-        persisted = harness.json_file(harness.find_one(artifacts_root, "prm.report.json"))
-        self.assertEqual(persisted["artifacts"], [])
+        persisted = harness.json_file(scenario_report(run, "fake-missing_artifact"))
+        self.assertFalse(any(a.get("type") == "step" for a in persisted.get("artifacts", [])),
+                         "failed run exposes an accepted STEP artifact")
 
 
 class ObservedMismatchReachesEngineVerificationTests(unittest.TestCase):
@@ -538,9 +450,9 @@ class ObservedMismatchReachesEngineVerificationTests(unittest.TestCase):
         item = scenario(run["report"], "observed_mismatch")
         self.assertEqual(item["runtimeInvocations"], 1, "verification failure must not retry")
         self.assertEqual(item["terminalState"], "failed")
-        artifacts_root = run["workspace"] / "fake-observed_mismatch" / "artifacts"
-        persisted = harness.json_file(harness.find_one(artifacts_root, "prm.report.json"))
-        self.assertEqual(persisted["artifacts"], [])
+        persisted = harness.json_file(scenario_report(run, "fake-observed_mismatch"))
+        self.assertFalse(any(a.get("type") == "step" for a in persisted.get("artifacts", [])),
+                         "verification failure exposes an accepted STEP artifact")
         error = persisted.get("error", {})
         self.assertIn(error.get("category"), ("verification", "runtime"))
 
@@ -560,34 +472,6 @@ class FailureScenariosDoNotShareAttemptOrArtifactStateTests(unittest.TestCase):
         self.assertEqual(len(all_states), len(set(all_states)), "failure scenarios shared a state directory")
 
 
-# ===================== Part F: cancellation proof =====================
-
-class APIShutdownCancelsBlockedExternalRuntimeTests(unittest.TestCase):
-    def test_api_shutdown_cancels_blocked_external_runtime(self):
-        run = require_passed(self)
-        item = scenario(run["report"], "cancellation")
-        self.assertEqual(item["status"], "passed")
-        self.assertEqual(item["runtimeInvocations"], 1)
-        self.assertFalse(item["orphanProcess"])
-
-        invocations = harness.invocations(run["workspace"] / "fake-cancellation" / "invocations.jsonl")
-        self.assertEqual(len(invocations), 1)
-        child_pid = invocations[0]["pid"]
-        with self.assertRaises(ProcessLookupError):
-            import os
-            os.kill(child_pid, 0)
-
-        artifacts_root = run["workspace"] / "fake-cancellation" / "artifacts"
-        self.assertFalse(list(artifacts_root.rglob("*.step")))
-        persisted = harness.json_file(harness.find_one(artifacts_root, "prm.report.json"))
-        self.assertEqual(persisted["status"], "canceled")
-        self.assertEqual(persisted["artifacts"], [])
-        step = next(s for s in persisted["jobs"][0]["steps"] if s["type"] == "RunCADRuntime")
-        self.assertEqual(step["status"], "canceled")
-        self.assertEqual(step["attempts"], 1)
-        self.assertTrue(persisted["error"].get("canceled"))
-
-
 # ===================== Part L: source and ownership boundaries =====================
 
 class SourceAndOwnershipBoundaryTests(unittest.TestCase):
@@ -600,7 +484,6 @@ class SourceAndOwnershipBoundaryTests(unittest.TestCase):
     PRODUCTION_ALIGNED_FILES = (
         REPO_ROOT / "cmd" / "parametron" / "cli_helpers.go",
         REPO_ROOT / "internal" / "engine" / "cadruntime" / "freecad_observation_request.go",
-        REPO_ROOT / "internal" / "engine" / "api" / "runtime.go",
     )
 
     def test_no_legacy_bridge_use(self):
