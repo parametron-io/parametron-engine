@@ -8,8 +8,6 @@ FreeCAD-native execution lives in the external `parametron-freecad` repository.
 | Path | Responsibility |
 | --- | --- |
 | `cmd/parametron/` | Local CLI execution, validation, plan inspection, simulation, and supporting command families. |
-| `cmd/parametron-engine/` | HTTP server entry point for the Engine API. |
-| `cmd/parametron-engine-smoke/` | HTTP API smoke-test client. |
 | `internal/authoring/` | DSL, validation, IR, expression evaluation, and planning. |
 | `internal/engine/` | Execution contracts, orchestration, verification, artifacts, and records. |
 | `internal/shared/` | Configuration, project mapping/locking, and security helpers. |
@@ -45,7 +43,9 @@ Within `internal/engine/`:
 | `verification`, `observed` | Engine verification and returned observation contracts/loading. |
 | `cad`, `semantic`, `semanticmap` | CAD and semantic models, identity linkage, and semantic-to-CAD intent mapping. |
 | `projectinput`, `table`, `tableloader` | Project resource preparation, declared-resource source identity, and table inputs. |
-| `api`, `jobstatus` | HTTP execution services and job lifecycle state. |
+
+Engine exposes execution only through its one-shot CLI. It has no HTTP server,
+API package, or persistent service lifecycle.
 
 `adapter/freecad` depends on `adapter`; the generic adapter package does not
 depend on its FreeCAD-specific implementation. `cadruntime` composes these

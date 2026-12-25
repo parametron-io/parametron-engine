@@ -29,12 +29,6 @@ Project-native `go` and `python` commands are the canonical interface.
 ```bash
 # Build the CLI binary
 go build ./cmd/parametron
-
-# Build the Engine API server binary
-go build ./cmd/parametron-engine
-
-# Build both binaries
-go build ./cmd/parametron ./cmd/parametron-engine
 ```
 
 ## Running the CLI
@@ -62,35 +56,6 @@ go run ./cmd/parametron --file testdata/dsl/stress.dsl --json-plan
 
 All commands must complete with exit code 0.
 
-## Running the Engine Server
-
-```bash
-# Start the HTTP API server
-go run ./cmd/parametron-engine --addr :8080 --artifact-dir /tmp/parametron-artifacts
-```
-
-### Server Verification Smoke Test
-
-In a second terminal:
-
-```bash
-# 1. Health check
-curl -i http://127.0.0.1:8080/healthz
-
-# 2. Generate a valid sample submission payload
-go run ./cmd/parametron-engine-smoke > /tmp/job-payload.json
-
-# 3. Submit the job
-curl -i -H 'Content-Type: application/json' --data @/tmp/job-payload.json http://127.0.0.1:8080/job
-
-# 4. Inspect job status
-JOB_ID=$(go run ./cmd/parametron-engine-smoke --job-id-only)
-curl -i http://127.0.0.1:8080/job/$JOB_ID
-
-# 5. Inspect job-scoped artifacts
-curl -i http://127.0.0.1:8080/job/$JOB_ID/artifacts
-```
-
 ## Running Tests
 
 ### Standard Test Suite
@@ -111,7 +76,7 @@ go test ./internal/authoring/dsl/...
 ### Race Detection
 
 ```bash
-go test -race ./internal/engine/cache/... ./internal/engine/api/...
+go test -race ./internal/engine/cache/...
 ```
 
 ## CAD Runtime Configuration and Integration

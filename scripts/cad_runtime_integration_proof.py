@@ -10,14 +10,10 @@ from pathlib import Path
 import re
 import shlex
 import shutil
-import signal
-import socket
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.request
 
 
 class ProofFailure(RuntimeError):
@@ -507,106 +503,6 @@ def compare_repeated_real_step_artifacts(first, second, step_bytes):
         required_families=("execution", "artifact", "observation", "verification"))
 
 
-def free_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
-def request_json(url, method="GET", payload=None, timeout=5):
-    data = None if payload is None else json.dumps(payload).encode()
-    req = urllib.request.Request(url, data=data, method=method)
-    if data is not None:
-        req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        return response.status, json.loads(response.read())
-
-
-def wait_health(base, process, timeout=15):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise ProofFailure("API server exited before becoming healthy")
-        try:
-            with urllib.request.urlopen(base + "/healthz", timeout=1) as response:
-                if response.status == 200:
-                    return
-        except (OSError, urllib.error.URLError):
-            time.sleep(0.05)
-    raise ProofFailure("API server health timeout")
-
-
-def start_api(ctx, name, mode, runtime, *, concurrent=False):
-    root = ctx.workspace / name
-    artifacts = root / "artifacts"
-    state = root / "state"
-    log = root / "invocations.jsonl"
-    root.mkdir(parents=True)
-    port = free_port()
-    env = dict(os.environ)
-    env.update({
-        "PARAMETRON_FREECAD_RUNTIME": str(runtime),
-        "PARAMETRON_CAD_PROOF_MODE": mode,
-        "PARAMETRON_CAD_PROOF_STATE_DIR": str(state),
-        "PARAMETRON_CAD_PROOF_INVOCATION_LOG": str(log),
-    })
-    command = [str(ctx.engine), "--addr", f"127.0.0.1:{port}", "--artifact-dir", str(artifacts)]
-    if concurrent:
-        env["PARAMETRON_CAD_PROOF_SERVER_ADDR"] = f"127.0.0.1:{port}"
-        env["PARAMETRON_CAD_PROOF_ARTIFACT_DIR"] = str(artifacts)
-        command = [str(ctx.concurrent_server), "-test.run=^TestCADRuntimeConcurrentProofServer$"]
-    proc = subprocess.Popen(
-        command,
-        cwd=root, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-    )
-    base = f"http://127.0.0.1:{port}"
-    wait_health(base, proc)
-    return {"root": root, "artifacts": artifacts, "log": log, "proc": proc, "base": base}
-
-
-def aligned_submission(ctx, product="box"):
-    result = run(
-        [ctx.smoke, "--source-model", ctx.source_model, "--product", product],
-        cwd=ctx.workspace, timeout=30,
-    )
-    return json.loads(result.stdout)
-
-
-def submit_and_wait(server, payload, terminal=True, timeout=90):
-    code, accepted = request_json(server["base"] + "/job", "POST", payload)
-    require(code == 202, "job submission was not accepted")
-    status, seen = wait_job(server, accepted["jobId"], terminal=terminal, timeout=timeout)
-    return accepted, status, seen
-
-
-def wait_job(server, job_id, terminal=True, timeout=90):
-    deadline = time.monotonic() + timeout
-    seen = []
-    while time.monotonic() < deadline:
-        _, status = request_json(server["base"] + "/job/" + job_id)
-        state = status["state"]
-        if not seen or seen[-1] != state:
-            seen.append(state)
-        if state in ("succeeded", "failed", "canceled"):
-            return status, seen
-        if not terminal and state == "running":
-            return status, seen
-        time.sleep(0.05)
-    raise ProofFailure(f"job {job_id} polling timeout")
-
-
-def stop_api(server):
-    proc = server["proc"]
-    if proc.poll() is None:
-        proc.send_signal(signal.SIGTERM)
-    try:
-        stdout, stderr = proc.communicate(timeout=15)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        stdout, stderr = proc.communicate()
-        raise ProofFailure(f"API did not shut down gracefully\n{stdout}\n{stderr}")
-    require(proc.returncode == 0, f"API exit={proc.returncode}\n{stdout}\n{stderr}")
-
 
 class Context:
     pass
@@ -616,15 +512,8 @@ def build_binaries(ctx):
     bindir = ctx.workspace / "bin"
     bindir.mkdir(parents=True)
     ctx.parametron = bindir / "parametron"
-    ctx.engine = bindir / "parametron-engine"
-    ctx.smoke = bindir / "parametron-engine-smoke"
-    for output, package in (
-        (ctx.parametron, "./cmd/parametron"),
-        (ctx.engine, "./cmd/parametron-engine"),
-        (ctx.smoke, "./cmd/parametron-engine-smoke"),
-    ):
-        run(["nix", "develop", "--command", "go", "build", "-o", output, package],
-            cwd=ctx.engine_repo, timeout=ctx.timeout)
+    run(["nix", "develop", "--command", "go", "build", "-o", ctx.parametron, "./cmd/parametron"],
+        cwd=ctx.engine_repo, timeout=ctx.timeout)
 
 
 CANONICAL_LIFECYCLE_HASH = "9376277c131ac3f361f05412b3a6b455f8574eabf99f1e02d1fa75d3fca82250"
@@ -1436,123 +1325,28 @@ def native_validity_real_proof(ctx):
             "distinctFromUnsafeDeletionStage": True}
 
 
-def concurrent_isolation_proof(ctx, runtime):
-    ctx.concurrent_server = ctx.workspace / "bin" / "concurrent-api.test"
-    run(["nix", "develop", "--command", "go", "test", "-c", "-o",
-         ctx.concurrent_server, "./internal/engine/api"], cwd=ctx.engine_repo, timeout=ctx.timeout)
-    server = start_api(ctx, "fake-concurrent", "concurrent", runtime, concurrent=True)
-    products = ("concurrent-alpha", "concurrent-beta", "concurrent-failure")
-    modes = dict(zip(products, ("success", "success", "malformed_result")))
-    state_dir = server["root"] / "state"
-    accepted = {}
-    snapshots = []
-    try:
-        state_dir.mkdir()
-        (state_dir / "modes.json").write_text(json.dumps(modes))
-        for product in products:
-            payload = aligned_submission(ctx, product)
-            require([s["type"] for s in payload["handoff"]["steps"]] ==
-                    ["WriteCSV", "WriteExportManifest", "RunCADRuntime"], "unexpected proof steps")
-            submission, _, _ = submit_and_wait(server, payload, terminal=False)
-            require(submission["productKey"] == product and
-                    submission["jobId"] == payload["handoff"]["jobID"], "submission identity mismatch")
-            accepted[product] = submission["jobId"]
-        require(len(set(accepted.values())) == 3, "concurrent job identities collided")
-        deadline = time.monotonic() + 30
-        while len(invocations(server["log"])) < 3 and time.monotonic() < deadline:
-            time.sleep(0.02)
-        calls = invocations(server["log"])
-        require(len(calls) == 3, "three external runtimes did not overlap")
-        require({c["productKey"] for c in calls} == set(products), "runtime product mismatch")
-        for field in ("pid", "attemptID", "workingCopy", "result"):
-            require(len({c[field] for c in calls}) == 3, f"shared runtime {field}")
-        for call in calls:
-            os.kill(call["pid"], 0)
-            require(not Path(call["result"]).exists(), "runtime completed before release")
-        completed = {}
-        stable = {}
-
-        def snapshot():
-            evidence = {}
-            artifact_ids = set()
-            artifact_paths = {}
-            for product, job_id in accepted.items():
-                _, status = request_json(server["base"] + "/job/" + job_id)
-                _, listing = request_json(server["base"] + "/job/" + job_id + "/artifacts")
-                expected = completed.get(product, "running")
-                require(status["state"] == expected, f"{product}: state changed to {status['state']}")
-                require(status["jobId"] == job_id and status["productKey"] == product and
-                        listing["jobId"] == job_id, "HTTP identity mismatch")
-                artifacts = listing["artifacts"]
-                contents = []
-                if expected == "succeeded":
-                    require(artifacts, "successful job has no artifacts")
-                    require(any(a["filename"].endswith(product + ".step") for a in artifacts),
-                            "successful STEP missing")
-                    for artifact in artifacts:
-                        require(artifact["jobId"] == job_id and artifact["productId"] == product,
-                                "artifact ownership mismatch")
-                        require(artifact["id"] not in artifact_ids and
-                                artifact_paths.get(artifact["path"], job_id) == job_id,
-                                "concurrent jobs share an artifact identity or path")
-                        artifact_ids.add(artifact["id"])
-                        artifact_paths[artifact["path"]] = job_id
-                        with urllib.request.urlopen(server["base"] + "/artifacts/" + artifact["id"], timeout=5) as response:
-                            require(response.status == 200, "artifact download failed")
-                            data = response.read()
-                        contents.append(data.decode())
-                        require(hashlib.sha256(data).hexdigest() == artifact["checksumSHA256"],
-                                "download does not match artifact checksum")
-                        if artifact["filename"].endswith(".step"):
-                            require(product in data.decode(), "STEP content belongs to another product")
-                else:
-                    require(artifacts == [], "unfinished or failed job exposes artifacts")
-                report = None
-                if product in completed:
-                    # Reports have no HTTP route; inspect the persisted per-job report.
-                    report = json_file(find_one(server["artifacts"] / "jobs" / job_id, "prm.report.json"))
-                    require(len(report["jobs"]) == 1, "report includes another job")
-                    require(report["jobs"][0]["jobId"] == job_id and
-                            report["jobs"][0]["productKey"] == product, "report identity mismatch")
-                    step = next(s for s in report["jobs"][0]["steps"] if s["type"] == "RunCADRuntime")
-                    require(step["attempts"] == 1, "unexpected runtime retry")
-                    if expected == "failed":
-                        require(report["artifacts"] == [] and status["error"]["productId"] == product,
-                                "failure ownership mismatch")
-                    else:
-                        require(not status.get("error"), "successful job carries an error")
-                combined = json.dumps([status, listing, report, contents])
-                for other in products:
-                    if other != product:
-                        require(other not in combined and accepted[other] not in combined,
-                                "cross-job identity, metadata, path or content leak")
-                        other_call = next(c for c in calls if c["productKey"] == other)
-                        require(other_call["attemptID"] not in combined, "cross-attempt path leak")
-                if product in stable:
-                    require(stable[product] == combined, "terminal job changed after peer completion")
-                if product in completed:
-                    stable[product] = combined
-                evidence[product] = {"status": status, "listing": listing, "report": report,
-                                     "contents": contents}
-            snapshots.append(evidence)
-
-        snapshot()
-        # Success while peers run, failure while one success runs, then final success.
-        for product in (products[0], products[2], products[1]):
-            (state_dir / (product + ".release")).touch()
-            terminal, _ = wait_job(server, accepted[product])
-            expected = "failed" if modes[product] == "malformed_result" else "succeeded"
-            require(terminal["state"] == expected, "unexpected concurrent outcome")
-            completed[product] = expected
-            snapshot()
-        snapshot()
-        require(len(invocations(server["log"])) == 3, "unexpected additional invocation")
-        (server["root"] / "isolation-evidence.json").write_text(json.dumps(snapshots, indent=2))
-        return {"name": "fake_concurrent_isolation", "status": "passed", "runtimeInvocations": 3,
-                "jobIDs": [accepted[p] for p in products], "overlappingRuntimes": 3,
-                "terminalStates": [completed[p] for p in products], "isolationSnapshots": len(snapshots)}
-    finally:
-        stop_api(server)
+def cli_runtime_mode_scenario(ctx, mode, runtime):
+    item = cache_isolated_cli(
+        ctx, "fake-" + mode, mode, runtime=runtime,
+        expect_success=(mode == "retry_then_success"),
+    )
+    calls = len(invocations(item["log"]))
+    report = item["report"]
+    terminal = "succeeded" if item["result"].returncode == 0 else "failed"
+    if mode == "retry_then_success":
+        require(terminal == "succeeded" and calls == 3,
+                f"retry proof terminal={terminal} calls={calls}")
+        steps = [step for job in report.get("jobs", []) for step in job.get("steps", [])
+                 if step.get("type") == "RunCADRuntime"]
+        require(len(steps) == 1 and steps[0].get("status") == "success" and
+                steps[0].get("attempts") == 3,
+                "retry proof did not record three attempts on the final success")
+    else:
+        require(terminal == "failed", f"{mode}: terminal={terminal}")
+        require(not any(artifact.get("type") == "step" for artifact in report.get("artifacts", [])),
+                f"{mode}: report exposes an accepted STEP artifact")
+    return {"name": mode, "status": "passed",
+            "runtimeInvocations": calls, "terminalState": terminal}
 
 
 def fake_proof(ctx, runtime):
@@ -1562,20 +1356,6 @@ def fake_proof(ctx, runtime):
     require(len(invocations(success["log"])) == 1, "fake CLI did not invoke runtime exactly once")
     scenarios.append({"name": "fake_cli_success", "status": "passed",
                       "runtimeInvocations": 1, **facts})
-
-    server = start_api(ctx, "fake-api-success", "success", runtime)
-    try:
-        accepted, status, seen = submit_and_wait(server, aligned_submission(ctx))
-        require(status["state"] == "succeeded", f"API success state={status['state']}")
-        require(len(invocations(server["log"])) == 1, "fake API invocation count is not one")
-        require(list(server["artifacts"].rglob("prm.report.json")), "API report missing at terminal observation")
-        scenarios.append({"name": "fake_api_success", "status": "passed",
-                          "runtimeInvocations": 1, "jobIDs": [accepted["jobId"]],
-                          "terminalState": status["state"]})
-    finally:
-        stop_api(server)
-
-    scenarios.append(concurrent_isolation_proof(ctx, runtime))
 
     first = cache_isolated_cli(ctx, "fake-repeat-1", "success", runtime=runtime)
     second = cache_isolated_cli(ctx, "fake-repeat-2", "success", runtime=runtime)
@@ -1609,42 +1389,7 @@ def fake_proof(ctx, runtime):
 
     for mode in ("retry_then_success", "runtime_failure", "malformed_result",
                  "missing_artifact", "observed_mismatch"):
-        server = start_api(ctx, "fake-" + mode, mode, runtime)
-        try:
-            _, status, _ = submit_and_wait(server, aligned_submission(ctx))
-            calls = len(invocations(server["log"]))
-            if mode == "retry_then_success":
-                require(status["state"] == "succeeded" and calls == 3,
-                        f"retry proof state={status['state']} calls={calls}")
-            else:
-                require(status["state"] == "failed", f"{mode}: state={status['state']}")
-                persisted = find_one(server["artifacts"], "prm.report.json")
-                require(json_file(persisted).get("artifacts") == [],
-                        f"{mode}: report exposes accepted artifacts")
-            scenarios.append({"name": mode, "status": "passed",
-                              "runtimeInvocations": calls, "terminalState": status["state"]})
-        finally:
-            stop_api(server)
-
-    server = start_api(ctx, "fake-cancellation", "block", runtime)
-    payload = aligned_submission(ctx)
-    _, _, _ = submit_and_wait(server, payload, terminal=False, timeout=30)
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline and not invocations(server["log"]):
-        time.sleep(0.05)
-    calls = invocations(server["log"])
-    require(len(calls) == 1, "blocked runtime was not invoked once")
-    child_pid = calls[0]["pid"]
-    stop_api(server)
-    try:
-        os.kill(child_pid, 0)
-        alive = True
-    except ProcessLookupError:
-        alive = False
-    require(not alive, f"orphan controlled runtime remains alive: pid={child_pid}")
-    require(not list(server["artifacts"].rglob("*.step")), "canceled job exposed STEP")
-    scenarios.append({"name": "cancellation", "status": "passed",
-                      "runtimeInvocations": 1, "orphanProcess": False})
+        scenarios.append(cli_runtime_mode_scenario(ctx, mode, runtime))
     return scenarios
 
 

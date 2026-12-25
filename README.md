@@ -37,7 +37,7 @@ Parametron Engine currently provides:
 - normalized engineering facts with typed finite values, explicit units, and explicit availability states within the observation record family
 - project source/input lock enforcement and configured-result provenance with separate source, baseline, and result content identities
 - opt-in complete real-FreeCAD rehearsal and report-validating wrapper across lifecycle, metadata, drawings, and failure matrix
-- CLI and HTTP API foundations
+- CLI foundations (one-shot, headless execution with local record packages)
 
 Equivalent inputs and execution context are designed to produce stable
 Engine-owned identities and normalized outputs.
@@ -624,8 +624,7 @@ evidence, and requested values are never substituted for observations.
 Permanent repository tests prove the normal CLI path from target-action intent
 through schema `1.0` canonical runtime requests, a controlled external runtime
 process, Engine verification, and normalized/raw record-package emission. This
-proof does not exercise real FreeCAD-native mutation or observation, and it does
-not cover target-mutation submission through the HTTP API.
+proof does not exercise real FreeCAD-native mutation or observation.
 
 See the canonical
 [Target-action contract](https://github.com/parametron-io/parametron-docs/blob/main/docs/engine/reference/target-action-contract.md).
@@ -636,8 +635,7 @@ The primary implementation areas are:
 
 ```text
 cmd/
-  parametron/          Local CLI
-  parametron-engine/   Engine API/server entry point
+  parametron/          Local CLI (one-shot execution entry point)
 
 internal/
   authoring/           DSL, IR, validation, and planning

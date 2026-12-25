@@ -12,7 +12,8 @@ repository-local `parametron-engine` rules.
 IR and deterministic planning, execution contracts, scheduling and caching,
 runtime orchestration, adapter-neutral CAD contracts, verification decisions,
 normalized records, local record packages, raw evidence preservation, and the
-CLI and HTTP foundations.
+CLI foundation. Engine is a one-shot CLI executor, not a persistent service or
+HTTP server.
 
 Engine decides what engineering work should happen and how returned evidence is
 interpreted. It does not own CAD-native document mutation, recompute, save,

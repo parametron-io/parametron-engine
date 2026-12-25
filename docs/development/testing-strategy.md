@@ -35,8 +35,8 @@ record packaging.
 
 ```text
 +-------------------------------------------------------------+
-| CLI & HTTP API Integration                                  |
-| (Harness routing, HTTP lifecycle, concurrency, -race)       |
+| CLI & Engine Integration                                    |
+| (Command harness routing, execution concurrency, -race)     |
 +-------------------------------------------------------------+
 | Engine Execution & Orchestration                            |
 | (Job splitting, handoff packages, scheduler, executor)      |
@@ -242,13 +242,11 @@ record packaging.
   metadata cache key derivation, table fingerprint sensitivity, and cache hit/skip
   logic.
 
-### 5. HTTP API and CLI Harness
+### 5. CLI Harness
 
-- **HTTP API (`internal/engine/api`, `cmd/parametron-engine`)**: Tests `POST /job`
-  canonicalization, idempotency, submission store persistence, job lifecycle
-  polling (`GET /job/{id}`), and artifact endpoints.
 - **CLI Commands (`cmd/parametron`)**: Validates `validate`, `simulate`, `sweep`,
-  `snapshot`, and `diff` subcommands using mock and fake execution layers.
+  `snapshot`, and `diff` subcommands using mock and fake execution layers, and
+  covers the one-shot project execution path used by Runner.
 
 ### 6. Controlled Simulation and Integration Proof
 
@@ -277,9 +275,8 @@ record packaging.
   surfaces. The companion `cmd/parametron/native_target_contract_test.go` reuses
   the separated capture fixture for `suppress` and `hide`, proving `Body01`
   propagation into runtime requests, returned evidence, and normalized package
-  facts. This permanent proof covers the normal CLI path, not HTTP API
-  target-mutation submission, and does not claim real FreeCAD-native mutation or
-  observation.
+  facts. This permanent proof covers the normal CLI path and does not claim real
+  FreeCAD-native mutation or observation.
 - **Target-Scoped Metadata End-to-End Rehearsal (`cmd/parametron/metadata_end_to_end_test.go`)**:
   Drives captured target metadata from DSL authoring with omitted and empty
   metadata settings blocks through planning, the schema-1.0 native metadata
@@ -388,7 +385,7 @@ go test ./internal/engine/recordmap/...
 go test ./cmd/parametron/... -run 'TestContractPackage_'
 
 # Run with race detector
-go test -race ./internal/engine/cache/... ./internal/engine/api/...
+go test -race ./internal/engine/cache/...
 ```
 
 ## Related Documents
