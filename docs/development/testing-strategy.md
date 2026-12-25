@@ -293,9 +293,10 @@ record packaging.
   expected metadata, and target-state request are order-independent. Engine
   verification intent now survives the scheduler's handoff package clone, so
   expected parameter and metadata observations reach the runtime request on the
-  normal CLI path. This proof uses controlled evidence and does not establish
-  real FreeCAD-native metadata mutation or observation; that remains with
-  `parametron-freecad#45`.
+  normal CLI path. This proof uses controlled evidence; real FreeCAD-native
+  metadata mutation, observation, verification, and representative metadata
+  failures are established by the opt-in complete rehearsal
+  (`cmd/parametron/complete_metadata_rehearsal_test.go`).
 - **Declared Resources on the Normal CLI Path (`cmd/parametron/declared_resources_test.go`)**:
   Reuses the controlled contract-package runtime participant to prove the
   project-input, CLI, scheduler, executor, orchestration, attempt, and outcome
@@ -348,6 +349,24 @@ record packaging.
   and multi-outcome evidence. It documents the cross-repository external-link
   layout blocker rather than substituting a fake runtime. See
   [Real FreeCAD Evidence Acceptance Proof](real-evidence-proof.md).
+- **Opt-in Real FreeCAD Complete Rehearsal
+  (`cmd/parametron/complete_rehearsal_test.go`,
+  `complete_metadata_rehearsal_test.go`,
+  `complete_drawing_rehearsal_test.go`,
+  `complete_failure_rehearsal_test.go`,
+  `scripts/cad_runtime_integration_proof.py --mode complete-real`)**:
+  Requires a real FreeCAD 1.1.4 host and the production
+  `parametron-freecad` launcher. Runs staged copies of committed real capture
+  fixtures through the normal project-mode CLI path and proves canonical
+  lifecycle/`let` overrides/target actions, semantic-vs-native target identity,
+  metadata mutation/observation/verification and pre-runtime/real failures,
+  drawing capture semantic relationships without leakage, an eight-boundary
+  failure matrix with real unsafe-delete and document-open failures, exact raw
+  evidence preservation, record-package emission, and repeated-run determinism.
+  The dedicated wrapper builds and smoke-checks the production wrapper and
+  validates the structured report before embedding it under
+  `realCompleteRehearsal`. See
+  [Complete Real FreeCAD Rehearsal](complete-rehearsal.md).
 
 ## Canonical Verification Commands
 
@@ -375,5 +394,7 @@ go test -race ./internal/engine/cache/... ./internal/engine/api/...
 ## Related Documents
 
 - [Local Development](local-development.md) — Build setup, environment configuration, and proof scripts.
+- [Real FreeCAD Evidence Acceptance Proof](real-evidence-proof.md) — Occurrence, fact, and integrity real-host proof.
+- [Complete Real FreeCAD Rehearsal](complete-rehearsal.md) — Complete rehearsal procedure, fixtures, failure matrix, and non-claims.
 - [Test Matrix](../test-matrix.md) — Public test coverage matrix by package and feature area.
 - [Extension Guide](extension-guide.md) — Testing guidance when adding features or adapters.

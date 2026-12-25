@@ -36,6 +36,7 @@ Parametron Engine currently provides:
 - bounded engineering fact observation request and evidence contracts for explicitly bound, resource-qualified property facts
 - normalized engineering facts with typed finite values, explicit units, and explicit availability states within the observation record family
 - project source/input lock enforcement and configured-result provenance with separate source, baseline, and result content identities
+- opt-in complete real-FreeCAD rehearsal and report-validating wrapper across lifecycle, metadata, drawings, and failure matrix
 - CLI and HTTP API foundations
 
 Equivalent inputs and execution context are designed to produce stable
@@ -122,6 +123,11 @@ When not explicitly configured, Engine can resolve the
 
 This separation keeps Engine independent from FreeCAD APIs and allows CAD
 runtime implementations to evolve behind a stable Engine boundary.
+
+The repository-local reproducible complete rehearsal procedure, fixture
+provenance, failure matrix, determinism guarantees, and explicit non-claims are
+documented in
+[Complete Real FreeCAD Rehearsal](docs/development/complete-rehearsal.md).
 
 ## Records and runtime evidence
 

@@ -140,7 +140,21 @@ python scripts/cad_runtime_integration_proof.py --mode fake
 
 # Run opt-in real FreeCAD integration proof (requires FreeCAD and wrapper)
 PARAMETRON_RUN_FREECAD_INTEGRATION=1 python scripts/cad_runtime_integration_proof.py --mode real --freecad-repo ../parametron-freecad
+
+# Run the complete real-FreeCAD rehearsal wrapper and validate its report
+python scripts/cad_runtime_integration_proof.py --mode complete-real \
+  --freecad-repo ../parametron-freecad \
+  --workspace /tmp/parametron-complete-rehearsal \
+  --report /tmp/parametron-complete-rehearsal/proof-report.json
 ```
+
+`--mode complete-real` requires an explicit `--freecad-repo`, builds the
+production FreeCAD wrapper, verifies its `freecadcmd`/FreeCAD 1.1.4 smoke
+payload, invokes the Go rehearsal harness, and validates the
+`complete-rehearsal-report.json` contract. Default `fake` and ordinary test
+runs do not require FreeCAD. See
+[Complete Real FreeCAD Rehearsal](complete-rehearsal.md) for scenarios,
+fixtures, failure matrix, and non-claims.
 
 ### Opt-in FreeCAD Integration Tests
 
@@ -148,6 +162,17 @@ PARAMETRON_RUN_FREECAD_INTEGRATION=1 python scripts/cad_runtime_integration_proo
 PARAMETRON_RUN_FREECAD_INTEGRATION=1 \
 PARAMETRON_FREECAD_BIN=/path/to/freecadcmd \
 go test ./internal/engine/adapter/freecad/... -run TestFreeCAD -v
+```
+
+Complete rehearsal wrapper coverage:
+
+```bash
+# Permanent wrapper mode/report-validation tests (no real FreeCAD required)
+nix develop --command python3 -m unittest scripts.tests.test_cad_runtime_integration_proof -v
+
+# Opt-in real FreeCAD 1.1.4 end-to-end wrapper test
+nix develop --command env PARAMETRON_RUN_FREECAD_INTEGRATION=1 \
+  python3 -m unittest scripts.tests.test_cad_runtime_complete_real_proof -v
 ```
 
 ## Versioning Policy

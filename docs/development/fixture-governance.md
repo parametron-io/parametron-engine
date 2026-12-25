@@ -100,6 +100,35 @@ testdata/projects/freecad/
 
 **Symlink-backed model resources**: Smoke fixture model resources (`input/box.FCStd`) are symlinks to the shared `testdata/projects/freecad/input/box.FCStd` file. Path safety rules apply to the declared path string, not the symlink target. Real project validation succeeds through the symlink.
 
+#### Real Capture Fixture Corpus
+
+The committed real-FreeCAD capture fixtures under `testdata/projects/freecad/`
+are governed by their owning `parametron-freecad` repository and consumed by
+explicit Engine acceptance and opt-in rehearsal tests:
+
+- `testdata/projects/freecad/rehearsal/canonical-lifecycle` — verbatim
+  `parametron-freecad/tests/fixtures/canonical_lifecycle`; also provides the
+  zero-drawing capture (`"drawings": []`).
+- `testdata/projects/freecad/rehearsal/metadata-coexistence` — verbatim
+  `parametron-freecad/tests/fixtures/metadata_mutation` copy with
+  `input/metadata-coexistence.FCStd`.
+- `testdata/projects/freecad/drawings/single-sheet`,
+  `drawings/multi-sheet`, and `drawings/multiple-drawings` — verbatim capture,
+  semantic-map, project, and DSL files from
+  `parametron-freecad/tests/fixtures/capture_drawings/{single-sheet,multi-sheet,multiple-drawings}`.
+  Engine places the corresponding committed FreeCAD source at
+  `input/model.FCStd` (`single-page.FCStd` for single-sheet and
+  `multiple-pages.FCStd` for both the multi-sheet and multiple-drawings cases).
+
+These fixture sources are Git LFS archives. Regenerate or repair them only in
+the owning repository through its documented capture/fixture generation path,
+then copy the committed files verbatim into Engine. Do not hand-edit generated
+`prm.cad.json`, `prm.semantic-map.json`, or project files in Engine to make a
+check pass. The complete rehearsal checks byte-level synchronization with the
+sibling repository before consuming these fixtures and records source
+fingerprints, provenance, and scenarios in
+[Complete Real FreeCAD Rehearsal](complete-rehearsal.md).
+
 ### Stress Fixture
 
 - `testdata/dsl/stress.dsl` is executed as part of `TestStabilizationAudit_SmokeAndStressParseValidatePlan`.
@@ -155,7 +184,7 @@ Machine-enforced registry for Break fixtures.
 |:-----|:----------|
 | `testdata/dsl/smoke/` | Valid DSL fixtures. Every file is executed through parse → validate → plan. All must succeed. |
 | `testdata/dsl/break/` | Invalid or adversarial DSL fixtures. Every file must fail at the stage and with the class declared in `_expectations.json`. Files with `"expect": "pass"` are robustness probes. |
-| `testdata/projects/freecad/` | Project-mode fixtures. Subdirectories `smoke/` and `break/` contain self-contained project directories, each with a `prm.project.json` and associated resources. Exercised by CLI harness tests. |
+| `testdata/projects/freecad/` | Project-mode fixtures. Subdirectories `smoke/` and `break/` contain self-contained project directories; `rehearsal/` and `drawings/` contain verbatim committed real FreeCAD capture fixtures consumed by explicit acceptance/rehearsal tests. All are exercised through Engine project-mode validation/execution paths. |
 | `testdata/dsl/stress.dsl` | Single broad regression fixture. Covers multiple DSL feature areas in one valid file. Must pass the full pipeline on every run. |
 
 ---
