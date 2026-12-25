@@ -118,9 +118,23 @@ type completeRehearsalDiagnostics struct {
 }
 
 type completeRehearsalCLIReport struct {
-	Status   string                 `json:"status"`
-	PlanHash string                 `json:"planHash"`
-	Jobs     []completeRehearsalJob `json:"jobs"`
+	Status   string                     `json:"status"`
+	PlanHash string                     `json:"planHash"`
+	Jobs     []completeRehearsalJob     `json:"jobs"`
+	Error    *completeRehearsalCLIError `json:"error,omitempty"`
+}
+
+type completeRehearsalCLIError struct {
+	Message        string `json:"message"`
+	Classification string `json:"classification"`
+	ProductID      string `json:"productId"`
+	StepID         string `json:"stepId"`
+	Boundary       string `json:"boundary"`
+	Category       string `json:"category"`
+	Code           string `json:"code"`
+	Stage          string `json:"stage"`
+	RetryCount     int    `json:"retryCount"`
+	AttemptID      string `json:"attemptId"`
 }
 
 type completeRehearsalJob struct {
@@ -227,6 +241,9 @@ func TestRealFreeCADCompleteRehearsal(t *testing.T) {
 
 	c.record("canonical_lifecycle_complete", "normal-cli-project", c.canonicalLifecycleComplete())
 	c.record("semantic_native_target_identity", "normal-cli-project", c.semanticNativeTargetIdentity())
+	c.record("metadata_coexistence_complete", "normal-cli-project", c.metadataCoexistenceComplete())
+	c.record("metadata_pre_runtime_validation", "normal-cli-project", c.metadataPreRuntimeValidation())
+	c.record("metadata_real_freecad_failures", "normal-cli-project", c.metadataRuntimeFailures())
 }
 
 func (c *completeRehearsalContext) record(name, enginePath string, facts map[string]any) {
@@ -329,8 +346,10 @@ func (c *completeRehearsalContext) stageProject(dest, fixtureRelative, dslName, 
 		c.t.Fatal(err)
 	}
 	copyEvidenceProofTree(c.t, fixture, dest)
-	if err := os.WriteFile(filepath.Join(dest, dslName), []byte(dsl), 0o644); err != nil {
-		c.t.Fatalf("write staged rehearsal DSL: %v", err)
+	if dsl != "" {
+		if err := os.WriteFile(filepath.Join(dest, dslName), []byte(dsl), 0o644); err != nil {
+			c.t.Fatalf("write staged rehearsal DSL: %v", err)
+		}
 	}
 	return dest
 }
@@ -448,7 +467,7 @@ func (c *completeRehearsalContext) canonicalLifecycleComplete() map[string]any {
 	c.requireCanonicalRun(first, sourceHash, projectDir)
 	second := c.executeCLIRun("CubeBox", filepath.Join(base, "run-2"), projectDir, []string{"derivedLength=90"})
 	c.requireCanonicalRun(second, sourceHash, projectDir)
-	repeatability := c.requireCanonicalRepeatability(first, second)
+	repeatability := c.requireRehearsalRepeatability(first, second)
 
 	c.require(digestFile(c.t, sourcePath) == sourceHash, "staged project source changed during canonical rehearsal")
 	c.require(digestFile(c.t, fixtureSource) == fixtureSourceHash, "committed canonical fixture source changed during rehearsal")
@@ -769,7 +788,7 @@ func (c *completeRehearsalContext) semanticNativeTargetIdentity() map[string]any
 	}
 }
 
-func (c *completeRehearsalContext) requireCanonicalRepeatability(first, second *completeRehearsalRun) map[string]any {
+func (c *completeRehearsalContext) requireRehearsalRepeatability(first, second *completeRehearsalRun) map[string]any {
 	c.t.Helper()
 	c.require(first.report.PlanHash == second.report.PlanHash, "plan hash changed between equivalent runs")
 	c.require(first.report.Jobs[0].JobID == second.report.Jobs[0].JobID, "job id changed between equivalent runs")
