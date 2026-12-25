@@ -79,6 +79,50 @@ The wrapper builds the FreeCAD launcher, verifies the real FreeCAD smoke
 payload (`freecadcmd`, version `1.1.4`), runs the Go harness, and embeds the
 Engine evidence report under `realEvidence`.
 
+## Complete real rehearsal wrapper
+
+For the complete real-FreeCAD rehearsal (canonical lifecycle, native targets,
+metadata, drawings, and failure matrix), run the dedicated wrapper mode:
+
+```bash
+nix develop --command python3 scripts/cad_runtime_integration_proof.py \
+  --mode complete-real \
+  --freecad-repo /path/to/parametron-freecad \
+  --workspace /tmp/parametron-complete-rehearsal \
+  --report /tmp/parametron-complete-rehearsal/proof-report.json
+```
+
+`--mode complete-real` requires an explicit `--freecad-repo`. It builds the
+production `parametron-freecad` wrapper from the FreeCAD flake, verifies the
+wrapper smoke payload (`freecadcmd`, FreeCAD `1.1.4`), and invokes
+`TestRealFreeCADCompleteRehearsal` through `nix develop --command go test`.
+The wrapper removes any stale Engine report, requires the harness exit to be
+zero, and validates the machine-readable `complete-rehearsal-report.json`:
+schema/status, runtime and repository provenance, FreeCAD version, the required
+scenario list and order, each scenario's `normal-cli-project` path, metadata and
+drawing coverage, failure-matrix rows, determinism assertions, and fixture/path
+provenance. The wrapper summary embeds the validated Engine report under
+`realCompleteRehearsal`.
+
+Missing repository/fixtures, wrapper build or smoke failures, Go test failure,
+missing/malformed/failed reports, and determinism or provenance mismatches fail
+clearly with diagnostics. `--mode all` is unchanged and does not run
+`complete-real`; default script/test behavior remains free of real FreeCAD
+requirements.
+
+Permanent wrapper unit coverage:
+
+```bash
+nix develop --command python3 -m unittest scripts.tests.test_cad_runtime_integration_proof -v
+```
+
+Permanent opt-in real wrapper coverage:
+
+```bash
+nix develop --command env PARAMETRON_RUN_FREECAD_INTEGRATION=1 \
+  python3 -m unittest scripts.tests.test_cad_runtime_complete_real_proof -v
+```
+
 Permanent opt-in coverage for the wrapper:
 
 ```bash

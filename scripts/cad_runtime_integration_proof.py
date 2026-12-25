@@ -1726,6 +1726,325 @@ def real_proof(ctx):
     }
 
 
+COMPLETE_REAL_SCENARIOS = (
+    "canonical_lifecycle_complete",
+    "semantic_native_target_identity",
+    "metadata_coexistence_complete",
+    "metadata_pre_runtime_validation",
+    "metadata_real_freecad_failures",
+    "drawing_capture_relationships",
+    "failure_rehearsal_matrix",
+)
+COMPLETE_REAL_DETERMINISM_FLAGS = (
+    "planHashEqual",
+    "jobIDEqual",
+    "resultBytesEqual",
+    "runtimeManifestBytesEqual",
+    "productManifestBytesEqual",
+    "csvBytesEqual",
+    "observedSemanticsStable",
+    "verificationRequestStable",
+    "recordPackageLayoutStable",
+)
+COMPLETE_REAL_METADATA_PRE_RUNTIME_CASES = (
+    "missing_metadata",
+    "duplicate_metadata_declaration",
+    "dsl_value_type_mismatch",
+    "dsl_integer_fractional",
+    "captured_native_kind_mismatch",
+    "non_writable_capability",
+    "non_observable_capability",
+    "duplicate_native_owner_property",
+    "invalid_native_identity",
+)
+COMPLETE_REAL_METADATA_FAILURE_CASES = (
+    "missing_native_property",
+    "unsupported_native_property_type",
+    "read_only_native_property",
+)
+COMPLETE_REAL_DRAWING_PROJECTS = (
+    "zero-drawings",
+    "single-sheet",
+    "multi-sheet",
+    "multiple-drawings",
+)
+COMPLETE_REAL_DRAWING_COUNTS = {
+    "zero-drawings": 0,
+    "single-sheet": 1,
+    "multi-sheet": 1,
+    "multiple-drawings": 2,
+}
+COMPLETE_REAL_FAILURE_BOUNDARIES = (
+    "invalid_authoring_or_semantic_input",
+    "invalid_or_malformed_runtime_contract",
+    "unresolved_or_invalid_target",
+    "unsafe_target_mutation",
+    "metadata_key_type_capability_and_native_metadata_failure",
+    "document_open_recompute_persistence_failure",
+    "observation_reference_evidence_failure",
+    "runtime_result_evidence_consumption_failure",
+)
+COMPLETE_REAL_FAILURE_EXPECTATIONS = {
+    "unsafe_target_deletion": ("deletion", "runtime", "runtime"),
+    "document_open_failure": ("document_open", "adapter", "adapter"),
+}
+COMPLETE_REAL_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _require_mapping(value, label):
+    require(isinstance(value, dict), f"{label} must be an object")
+    return value
+
+
+def _require_array(value, label):
+    require(isinstance(value, list), f"{label} must be an array")
+    return value
+
+
+def _require_text(value, label):
+    require(isinstance(value, str) and value.strip() != "", f"{label} must be a non-empty string")
+    return value
+
+
+def _require_sha256(value, label):
+    require(isinstance(value, str) and COMPLETE_REAL_SHA256_RE.fullmatch(value) is not None,
+            f"{label} must be a 64-character lowercase SHA-256 digest")
+    return value
+
+
+def _require_absolute_path(value, label):
+    _require_text(value, label)
+    require(Path(value).is_absolute(), f"{label} must be an absolute path")
+    return value
+
+
+def _require_true(value, label):
+    require(value is True, f"{label} must be true")
+
+
+def _require_exact_keys(mapping, expected, label):
+    require(sorted(mapping) == sorted(expected),
+            f"{label} keys = {sorted(mapping)}, want {sorted(expected)}")
+
+
+def _validate_complete_real_provenance(facts, label):
+    facts = _require_mapping(facts, f"{label}.facts")
+    _require_text(facts.get("fixture"), f"{label}.fixture")
+    for key in ("fixtureSourceSHA256", "fixtureCaptureSHA256", "fixtureSemanticMapSHA256"):
+        _require_sha256(facts.get(key), f"{label}.{key}")
+    _require_sha256(facts.get("planHash"), f"{label}.planHash")
+    _require_sha256(facts.get("jobID"), f"{label}.jobID")
+    _require_absolute_path(facts.get("attemptPath"), f"{label}.attemptPath")
+    _require_absolute_path(facts.get("recordPackage"), f"{label}.recordPackage")
+    require(facts.get("verificationOutcome") == "pass",
+            f"{label}.verificationOutcome must be 'pass'")
+    return facts
+
+
+def _validate_complete_real_determinism(facts, label):
+    determinism = _require_mapping(facts.get("determinism"), f"{label}.determinism")
+    for flag in COMPLETE_REAL_DETERMINISM_FLAGS:
+        _require_true(determinism.get(flag), f"{label}.determinism.{flag}")
+    return determinism
+
+
+def validate_complete_real_report(report, *, expected_runtime, expected_freecad_repo):
+    """Validate the Engine complete-rehearsal report shape, provenance, and
+    determinism assertions without invoking any external runtime itself."""
+    report = _require_mapping(report, "complete rehearsal report")
+    require(report.get("schemaVersion") == "1.0",
+            f"complete rehearsal report schemaVersion = {report.get('schemaVersion')!r}, want '1.0'")
+    require(report.get("status") == "passed",
+            f"complete rehearsal report status = {report.get('status')!r}, want 'passed'; "
+            f"diagnostics={report.get('diagnostics')!r}")
+    require(report.get("runtime") == str(expected_runtime),
+            f"complete rehearsal report runtime = {report.get('runtime')!r}, want {str(expected_runtime)!r}")
+    require(report.get("freecadRepo") == str(expected_freecad_repo),
+            f"complete rehearsal report freecadRepo = {report.get('freecadRepo')!r}, want {str(expected_freecad_repo)!r}")
+    version = report.get("freecadVersion")
+    require(isinstance(version, list) and len(version) >= 3 and version[:3] == ["1", "1", "4"],
+            f"complete rehearsal report freecadVersion = {version!r}, want 1.1.4")
+    scenarios = _require_array(report.get("scenarios"), "complete rehearsal report scenarios")
+    names = []
+    facts_by_name = {}
+    for index, item in enumerate(scenarios):
+        entry = _require_mapping(item, f"complete rehearsal scenario[{index}]")
+        name = entry.get("name")
+        names.append(name)
+    require(tuple(names) == COMPLETE_REAL_SCENARIOS,
+            f"complete rehearsal scenario order = {names}, want {list(COMPLETE_REAL_SCENARIOS)}")
+    for item in scenarios:
+        name = item["name"]
+        require(item.get("status") == "passed",
+                f"complete rehearsal scenario {name!r} status = {item.get('status')!r}, want 'passed'")
+        require(item.get("enginePath") == "normal-cli-project",
+                f"complete rehearsal scenario {name!r} enginePath = {item.get('enginePath')!r}, "
+                "want 'normal-cli-project'")
+        facts_by_name[name] = _require_mapping(item.get("facts"), f"complete rehearsal scenario {name!r} facts")
+
+    canonical = _validate_complete_real_provenance(
+        facts_by_name["canonical_lifecycle_complete"], "canonical_lifecycle_complete")
+    _validate_complete_real_determinism(canonical, "canonical_lifecycle_complete")
+    require(canonical.get("letOverride") == "derivedLength=90",
+            f"canonical_lifecycle_complete.letOverride = {canonical.get('letOverride')!r}")
+    require(canonical.get("effectiveBoxLength") == 90,
+            f"canonical_lifecycle_complete.effectiveBoxLength = {canonical.get('effectiveBoxLength')!r}")
+
+    target_identity = _validate_complete_real_provenance(
+        facts_by_name["semantic_native_target_identity"], "semantic_native_target_identity")
+    semantic_targets = _require_array(target_identity.get("semanticTargets"),
+                                      "semantic_native_target_identity.semanticTargets")
+    native_targets = _require_array(target_identity.get("nativeTargets"),
+                                    "semantic_native_target_identity.nativeTargets")
+    require(len(semantic_targets) > 0 and len(native_targets) > 0,
+            "semantic_native_target_identity must record both semantic and native targets")
+    require(not set(semantic_targets) & set(native_targets),
+            "semantic_native_target_identity must keep semantic and native target identities distinct")
+
+    metadata = _validate_complete_real_provenance(
+        facts_by_name["metadata_coexistence_complete"], "metadata_coexistence_complete")
+    _validate_complete_real_determinism(metadata, "metadata_coexistence_complete")
+    require(metadata.get("metadataEntryCount") == 6,
+            f"metadata_coexistence_complete.metadataEntryCount = {metadata.get('metadataEntryCount')!r}")
+    semantic_metadata = _require_array(metadata.get("semanticMetadataIDs"),
+                                       "metadata_coexistence_complete.semanticMetadataIDs")
+    require(len(semantic_metadata) == 6 and all(
+        isinstance(item, str) and item.startswith("meta.") for item in semantic_metadata),
+        "metadata_coexistence_complete.semanticMetadataIDs must contain six semantic metadata IDs")
+    _require_text(metadata.get("nativeOwnerID"), "metadata_coexistence_complete.nativeOwnerID")
+
+    pre_runtime = facts_by_name["metadata_pre_runtime_validation"]
+    require(pre_runtime.get("cases") == len(COMPLETE_REAL_METADATA_PRE_RUNTIME_CASES),
+            f"metadata_pre_runtime_validation.cases = {pre_runtime.get('cases')!r}, "
+            f"want {len(COMPLETE_REAL_METADATA_PRE_RUNTIME_CASES)}")
+    for case in COMPLETE_REAL_METADATA_PRE_RUNTIME_CASES:
+        _require_text(pre_runtime.get(case), f"metadata_pre_runtime_validation.{case}")
+
+    metadata_failures = facts_by_name["metadata_real_freecad_failures"]
+    require(metadata_failures.get("cases") == len(COMPLETE_REAL_METADATA_FAILURE_CASES),
+            f"metadata_real_freecad_failures.cases = {metadata_failures.get('cases')!r}, "
+            f"want {len(COMPLETE_REAL_METADATA_FAILURE_CASES)}")
+    for case in COMPLETE_REAL_METADATA_FAILURE_CASES:
+        entry = _require_mapping(metadata_failures.get(case), f"metadata_real_freecad_failures.{case}")
+        require(entry.get("stage") == "metadata",
+                f"metadata_real_freecad_failures.{case}.stage = {entry.get('stage')!r}, want 'metadata'")
+        _require_true(entry.get("sourceProtected"), f"metadata_real_freecad_failures.{case}.sourceProtected")
+        _require_text(entry.get("attemptID"), f"metadata_real_freecad_failures.{case}.attemptID")
+        _require_absolute_path(entry.get("attemptPath"), f"metadata_real_freecad_failures.{case}.attemptPath")
+        _require_absolute_path(entry.get("recordPackage"),
+                               f"metadata_real_freecad_failures.{case}.recordPackage")
+        _require_text(entry.get("messageContains"), f"metadata_real_freecad_failures.{case}.messageContains")
+
+    drawings = facts_by_name["drawing_capture_relationships"]
+    for key in ("fixtureSyncVerified", "sourceNonDestructive", "drawingRelationshipsLeakFree"):
+        _require_true(drawings.get(key), f"drawing_capture_relationships.{key}")
+    projects = _require_mapping(drawings.get("projects"), "drawing_capture_relationships.projects")
+    _require_exact_keys(projects, COMPLETE_REAL_DRAWING_PROJECTS, "drawing_capture_relationships.projects")
+    for project_name in COMPLETE_REAL_DRAWING_PROJECTS:
+        project = _validate_complete_real_provenance(
+            projects[project_name], f"drawing_capture_relationships.projects.{project_name}")
+        for key in ("sourceProtected", "drawingLeakFree"):
+            _require_true(project.get(key),
+                          f"drawing_capture_relationships.projects.{project_name}.{key}")
+        require(project.get("validationRepeats") == 2,
+                f"drawing_capture_relationships.projects.{project_name}.validationRepeats = "
+                f"{project.get('validationRepeats')!r}, want 2")
+        projection = _require_mapping(
+            project.get("semanticProjection"),
+            f"drawing_capture_relationships.projects.{project_name}.semanticProjection")
+        expected_count = COMPLETE_REAL_DRAWING_COUNTS[project_name]
+        require(projection.get("drawingCount") == expected_count,
+                f"drawing_capture_relationships.projects.{project_name}.semanticProjection.drawingCount = "
+                f"{projection.get('drawingCount')!r}, want {expected_count}")
+        for key in ("semanticProjectionStable", "captureOrderIndependent",
+                    "nativeIdentityExcludedJSON", "nativeSemanticIdentitySplit"):
+            _require_true(projection.get(key),
+                          f"drawing_capture_relationships.projects.{project_name}.semanticProjection.{key}")
+        require(projection.get("embeddedTopology") is (expected_count > 0),
+                f"drawing_capture_relationships.projects.{project_name}.semanticProjection.embeddedTopology "
+                "does not match drawing count")
+        drawing_ids = _require_array(
+            projection.get("semanticDrawingIDs"),
+            f"drawing_capture_relationships.projects.{project_name}.semanticProjection.semanticDrawingIDs")
+        require(len(drawing_ids) == expected_count,
+                f"drawing_capture_relationships.projects.{project_name}.semanticProjection.semanticDrawingIDs "
+                f"length = {len(drawing_ids)}, want {expected_count}")
+        _require_mapping(projection.get("sheetOrders"),
+                         f"drawing_capture_relationships.projects.{project_name}.semanticProjection.sheetOrders")
+    _validate_complete_real_determinism(
+        projects["multiple-drawings"], "drawing_capture_relationships.projects.multiple-drawings")
+
+    failure = facts_by_name["failure_rehearsal_matrix"]
+    require(failure.get("rowCount") == len(COMPLETE_REAL_FAILURE_BOUNDARIES),
+            f"failure_rehearsal_matrix.rowCount = {failure.get('rowCount')!r}, "
+            f"want {len(COMPLETE_REAL_FAILURE_BOUNDARIES)}")
+    for key in ("sourceProtection", "noFalseSuccess", "partialEvidenceClosed"):
+        _require_true(failure.get(key), f"failure_rehearsal_matrix.{key}")
+    rows = _require_mapping(failure.get("rows"), "failure_rehearsal_matrix.rows")
+    _require_exact_keys(rows, COMPLETE_REAL_FAILURE_BOUNDARIES, "failure_rehearsal_matrix.rows")
+    for boundary in COMPLETE_REAL_FAILURE_BOUNDARIES:
+        row = _require_mapping(rows[boundary], f"failure_rehearsal_matrix.rows.{boundary}")
+        require(row.get("status") == "passed",
+                f"failure_rehearsal_matrix.rows.{boundary}.status = {row.get('status')!r}, want 'passed'")
+        _require_true(row.get("sourceProtected"), f"failure_rehearsal_matrix.rows.{boundary}.sourceProtected")
+        _require_true(row.get("noFalseSuccess"), f"failure_rehearsal_matrix.rows.{boundary}.noFalseSuccess")
+        tests = _require_array(row.get("permanentTests"),
+                               f"failure_rehearsal_matrix.rows.{boundary}.permanentTests")
+        require(len(tests) > 0 and all(isinstance(item, str) and item for item in tests),
+                f"failure_rehearsal_matrix.rows.{boundary}.permanentTests must be non-empty strings")
+        if row.get("realFreeCAD") is True:
+            cases = _require_array(row.get("rehearsalCases"),
+                                   f"failure_rehearsal_matrix.rows.{boundary}.rehearsalCases")
+            require(len(cases) > 0,
+                    f"failure_rehearsal_matrix.rows.{boundary}.rehearsalCases must be non-empty")
+    pre_runtime_failures = _require_mapping(
+        failure.get("preRuntimeFailures"), "failure_rehearsal_matrix.preRuntimeFailures")
+    _require_exact_keys(pre_runtime_failures, ("invalid_dsl_syntax", "unresolved_target"),
+                        "failure_rehearsal_matrix.preRuntimeFailures")
+    for name, entry in pre_runtime_failures.items():
+        entry = _require_mapping(entry, f"failure_rehearsal_matrix.preRuntimeFailures.{name}")
+        for key in ("failedBeforeRuntime", "sourceProtected", "noRuntimeAttempt"):
+            _require_true(entry.get(key), f"failure_rehearsal_matrix.preRuntimeFailures.{name}.{key}")
+    real_failures = _require_mapping(
+        failure.get("realFreeCADFailures"), "failure_rehearsal_matrix.realFreeCADFailures")
+    _require_exact_keys(real_failures, tuple(COMPLETE_REAL_FAILURE_EXPECTATIONS),
+                        "failure_rehearsal_matrix.realFreeCADFailures")
+    for name, (want_stage, want_class, want_failure_stage) in COMPLETE_REAL_FAILURE_EXPECTATIONS.items():
+        entry = _require_mapping(real_failures[name], f"failure_rehearsal_matrix.realFreeCADFailures.{name}")
+        require(entry.get("stage") == want_stage,
+                f"failure_rehearsal_matrix.realFreeCADFailures.{name}.stage = {entry.get('stage')!r}, "
+                f"want {want_stage!r}")
+        require(entry.get("failureClass") == want_class,
+                f"failure_rehearsal_matrix.realFreeCADFailures.{name}.failureClass = "
+                f"{entry.get('failureClass')!r}, want {want_class!r}")
+        require(entry.get("failureStage") == want_failure_stage,
+                f"failure_rehearsal_matrix.realFreeCADFailures.{name}.failureStage = "
+                f"{entry.get('failureStage')!r}, want {want_failure_stage!r}")
+        for key in ("sourceProtected", "noFalseSuccess", "partialEvidence"):
+            _require_true(entry.get(key), f"failure_rehearsal_matrix.realFreeCADFailures.{name}.{key}")
+        _require_text(entry.get("messageContains"),
+                      f"failure_rehearsal_matrix.realFreeCADFailures.{name}.messageContains")
+        _require_text(entry.get("attemptID"),
+                      f"failure_rehearsal_matrix.realFreeCADFailures.{name}.attemptID")
+        _require_absolute_path(entry.get("attemptPath"),
+                               f"failure_rehearsal_matrix.realFreeCADFailures.{name}.attemptPath")
+        _require_absolute_path(entry.get("recordPackage"),
+                               f"failure_rehearsal_matrix.realFreeCADFailures.{name}.recordPackage")
+
+    return {
+        "schemaVersion": report["schemaVersion"],
+        "status": report["status"],
+        "runtime": report["runtime"],
+        "freecadRepo": report["freecadRepo"],
+        "freecadVersion": version,
+        "scenarioNames": names,
+        "scenarioStatuses": {item["name"]: item["status"] for item in scenarios},
+        "determinismVerified": True,
+        "provenanceVerified": True,
+        "failureMatrixRows": list(COMPLETE_REAL_FAILURE_BOUNDARIES),
+    }
+
+
 def real_evidence_proof(ctx):
     """Drive the Engine-owned real-FreeCAD occurrence, fact, and integrity
     acceptance proof. The Go harness authors every request through Engine
@@ -1783,6 +2102,97 @@ def real_evidence_proof(ctx):
     }
 
 
+COMPLETE_REAL_REQUIRED_FREE_CAD_FIXTURES = (
+    "tests/fixtures/canonical_lifecycle/input/cube.FCStd",
+    "tests/fixtures/metadata_mutation/input/metadata-coexistence.FCStd",
+    "tests/fixtures/capture_drawings/single-page.FCStd",
+    "tests/fixtures/capture_drawings/multiple-pages.FCStd",
+)
+
+
+def complete_real_proof(ctx):
+    """Drive the Engine complete real-FreeCAD rehearsal through the built
+    production parametron-freecad launcher and validate its machine-readable
+    report, including scenario, determinism, and provenance assertions."""
+    require(ctx.freecad_repo.is_dir(), f"FreeCAD repository missing: {ctx.freecad_repo}")
+    missing = [relative for relative in COMPLETE_REAL_REQUIRED_FREE_CAD_FIXTURES
+               if not (ctx.freecad_repo / relative).is_file()]
+    require(not missing,
+            f"FreeCAD complete-rehearsal fixtures missing beneath {ctx.freecad_repo}: {missing}")
+
+    built = run(["nix", "build", "--no-link", "--print-out-paths",
+                 str(ctx.freecad_repo) + "#parametron-freecad"],
+                cwd=ctx.engine_repo, timeout=ctx.timeout)
+    runtime = Path(built.stdout.strip().splitlines()[-1]) / "bin" / "parametron-freecad"
+    require(runtime.is_file() and os.access(runtime, os.X_OK),
+            f"built real FreeCAD wrapper is not executable: {runtime}")
+    smoke_completed = run([runtime, "smoke"], cwd=ctx.workspace, timeout=ctx.timeout)
+    try:
+        smoke = json.loads(smoke_completed.stdout)
+    except json.JSONDecodeError as exc:
+        raise ProofFailure(f"real FreeCAD smoke returned invalid JSON: {exc}\n"
+                           f"stdout:\n{smoke_completed.stdout}\nstderr:\n{smoke_completed.stderr}")
+    require(smoke.get("status") == "ok" and smoke.get("host") == "freecadcmd" and
+            smoke.get("freecadVersion", [])[:3] == ["1", "1", "4"],
+            f"real FreeCAD smoke failed for complete rehearsal: {smoke}")
+
+    rehearsal_root = ctx.workspace / "complete-rehearsal"
+    if rehearsal_root.exists():
+        shutil.rmtree(rehearsal_root)
+    rehearsal_root.mkdir(parents=True, exist_ok=True)
+    report_path = rehearsal_root / "complete-rehearsal-report.json"
+    if report_path.exists():
+        report_path.unlink()
+    env = dict(os.environ)
+    env.update({
+        "PARAMETRON_FREECAD_COMPLETE_REHEARSAL": "1",
+        "PARAMETRON_FREECAD_RUNTIME": str(runtime),
+        "PARAMETRON_FREECAD_REPO": str(ctx.freecad_repo),
+        "PARAMETRON_FREECAD_COMPLETE_REHEARSAL_WORKSPACE": str(rehearsal_root),
+        "PARAMETRON_FREECAD_COMPLETE_REHEARSAL_REPORT": str(report_path),
+    })
+    completed = run(
+        ["nix", "develop", "--command", "go", "test", "./cmd/parametron",
+         "-run", "^TestRealFreeCADCompleteRehearsal$", "-count=1", "-v"],
+        cwd=ctx.engine_repo, env=env, timeout=ctx.timeout, check=False,
+    )
+    require(report_path.is_file(),
+            f"Engine complete rehearsal produced no report (exit {completed.returncode})\n"
+            f"stdout:\n{completed.stdout}\nstderr:\n{completed.stderr}")
+    try:
+        report = json_file(report_path)
+    except (json.JSONDecodeError, OSError) as exc:
+        raise ProofFailure(f"Engine complete rehearsal report is invalid JSON: {exc}\n"
+                           f"report path: {report_path}\n"
+                           f"stdout:\n{completed.stdout}\nstderr:\n{completed.stderr}")
+    if report.get("status") != "passed":
+        raise ProofFailure(
+            f"Engine complete rehearsal did not pass: status={report.get('status')!r} "
+            f"diagnostics={report.get('diagnostics')!r}\n"
+            f"report:\n{json.dumps(report, indent=2)}\n"
+            f"stdout:\n{completed.stdout}\nstderr:\n{completed.stderr}")
+    require(completed.returncode == 0,
+            f"Engine complete rehearsal go test failed ({completed.returncode})\n"
+            f"stdout:\n{completed.stdout}\nstderr:\n{completed.stderr}")
+    validated = validate_complete_real_report(
+        report, expected_runtime=runtime, expected_freecad_repo=ctx.freecad_repo)
+    return {
+        "launcher": "parametron-freecad",
+        "host": smoke.get("host"),
+        "freecadVersion": smoke.get("freecadVersion"),
+        "runtime": str(runtime),
+        "goTestExit": completed.returncode,
+        "workspace": str(rehearsal_root),
+        "reportPath": str(report_path),
+        "scenarioNames": validated["scenarioNames"],
+        "scenarioStatuses": validated["scenarioStatuses"],
+        "determinismVerified": validated["determinismVerified"],
+        "provenanceVerified": validated["provenanceVerified"],
+        "failureMatrixRows": validated["failureMatrixRows"],
+        "engineReport": report,
+    }
+
+
 def timeout_proof(ctx, runtime):
     """Prove that run()'s subprocess timeout is bounded and diagnostic,
     independent of machine speed or Go build-cache state: PARAMETRON_CAD_PROOF_MODE=block
@@ -1817,7 +2227,7 @@ def main():
     parser.add_argument("--engine-repo", type=Path, default=script_repo)
     parser.add_argument("--freecad-repo", type=Path, default=script_repo.parent / "parametron-freecad")
     parser.add_argument("--workspace", type=Path)
-    parser.add_argument("--mode", choices=("fake", "real", "evidence-real", "all", "timeout",
+    parser.add_argument("--mode", choices=("fake", "real", "evidence-real", "complete-real", "all", "timeout",
                                            "target-foundation", "unsafe-delete-foundation",
                                            "target-mutations-real",
                                            "native-validity-real"), default="all")
@@ -1826,7 +2236,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=240)
     args = parser.parse_args()
     if args.mode in ("target-foundation", "unsafe-delete-foundation", "target-mutations-real",
-                     "native-validity-real", "evidence-real") and "--freecad-repo" not in sys.argv:
+                     "native-validity-real", "evidence-real", "complete-real") and "--freecad-repo" not in sys.argv:
         parser.error(f"{args.mode} requires explicit --freecad-repo")
 
     owned_temp = args.workspace is None
@@ -1843,8 +2253,10 @@ def main():
     controlled = ctx.engine_repo / "scripts/cad_runtime_proof_runtime.py"
     summary = {"schemaVersion": "1.0", "status": "passed", "scenarios": []}
     try:
-        if args.mode in ("target-foundation", "unsafe-delete-foundation", "target-mutations-real",
-                         "native-validity-real"):
+        if args.mode == "complete-real":
+            summary["realCompleteRehearsal"] = complete_real_proof(ctx)
+        elif args.mode in ("target-foundation", "unsafe-delete-foundation", "target-mutations-real",
+                           "native-validity-real"):
             bindir = ctx.workspace / "bin"
             bindir.mkdir(parents=True, exist_ok=True)
             ctx.parametron = bindir / "parametron"

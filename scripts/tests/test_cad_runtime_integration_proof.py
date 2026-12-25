@@ -14,6 +14,7 @@ on-disk artifacts under the kept workspace), rather than re-running the
 harness per test or reimplementing its comparison logic.
 """
 
+import copy
 import functools
 import json
 import re
@@ -22,8 +23,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HARNESS = REPO_ROOT / "scripts" / "cad_runtime_integration_proof.py"
@@ -846,6 +849,480 @@ class RepeatedRecordPackageComparisonTests(unittest.TestCase):
             edit(b, "observation", lambda r: r["observation"]["facts"][0].__setitem__("note", root))
             self.assertRejected(build_snapshot("run1"), b)
 
+
+def complete_real_report(runtime="/nix/store/complete/bin/parametron-freecad",
+                         repo="/workspace/parametron-freecad"):
+    determinism = {flag: True for flag in harness.COMPLETE_REAL_DETERMINISM_FLAGS}
+    determinism["recordPackageIdentityVarianceFamilies"] = ["artifact", "execution"]
+
+    def provenance(fixture):
+        return {
+            "fixture": fixture,
+            "fixtureSourceSHA256": "a" * 64,
+            "fixtureCaptureSHA256": "b" * 64,
+            "fixtureSemanticMapSHA256": "c" * 64,
+            "planHash": "d" * 64,
+            "jobID": "e" * 64,
+            "attemptPath": "/tmp/attempt",
+            "recordPackage": "/tmp/package",
+            "verificationOutcome": "pass",
+        }
+
+    def scenario(name, facts):
+        return {
+            "name": name,
+            "status": "passed",
+            "enginePath": "normal-cli-project",
+            "facts": facts,
+        }
+
+    canonical = provenance("canonical")
+    canonical.update({
+        "letOverride": "derivedLength=90",
+        "effectiveBoxLength": 90,
+        "determinism": copy.deepcopy(determinism),
+    })
+    target = provenance("targets")
+    target.update({
+        "semanticTargets": ["Enclosure", "SacrificialMarker"],
+        "nativeTargets": ["MetadataBody", "DeletionMarker"],
+    })
+    metadata = provenance("metadata")
+    metadata.update({
+        "metadataEntryCount": 6,
+        "semanticMetadataIDs": [
+            "meta.enclosure.mass", "meta.enclosure.material", "meta.enclosure.revision",
+            "meta.enclosure.sequence", "meta.enclosure.tagged", "meta.enclosure.tolerance",
+        ],
+        "nativeOwnerID": "MetadataBody",
+        "determinism": copy.deepcopy(determinism),
+    })
+    pre_runtime = {"cases": len(harness.COMPLETE_REAL_METADATA_PRE_RUNTIME_CASES)}
+    for case in harness.COMPLETE_REAL_METADATA_PRE_RUNTIME_CASES:
+        pre_runtime[case] = "rejected"
+    metadata_failures = {"cases": len(harness.COMPLETE_REAL_METADATA_FAILURE_CASES)}
+    for case in harness.COMPLETE_REAL_METADATA_FAILURE_CASES:
+        metadata_failures[case] = {
+            "stage": "metadata",
+            "sourceProtected": True,
+            "attemptID": "attempt",
+            "attemptPath": "/tmp/attempt",
+            "recordPackage": "/tmp/package",
+            "messageContains": "metadata failure",
+        }
+    drawing_ids = {
+        "zero-drawings": [],
+        "single-sheet": ["drw.manufacturing"],
+        "multi-sheet": ["drw.manufacturing"],
+        "multiple-drawings": ["drw.inspection", "drw.manufacturing"],
+    }
+    projects = {}
+    for name in harness.COMPLETE_REAL_DRAWING_PROJECTS:
+        count = harness.COMPLETE_REAL_DRAWING_COUNTS[name]
+        project = provenance("drawing-" + name)
+        project.update({
+            "sourceProtected": True,
+            "drawingLeakFree": True,
+            "validationRepeats": 2,
+            "semanticProjection": {
+                "drawingCount": count,
+                "semanticDrawingIDs": drawing_ids[name],
+                "sheetOrders": {item: [1] for item in drawing_ids[name]},
+                "embeddedTopology": count > 0,
+                "semanticProjectionStable": True,
+                "captureOrderIndependent": True,
+                "nativeIdentityExcludedJSON": True,
+                "nativeSemanticIdentitySplit": True,
+            },
+        })
+        if name == "multiple-drawings":
+            project["determinism"] = copy.deepcopy(determinism)
+        projects[name] = project
+    drawings = {
+        "fixtureSyncVerified": True,
+        "sourceNonDestructive": True,
+        "drawingRelationshipsLeakFree": True,
+        "projects": projects,
+    }
+    rows = {}
+    for boundary in harness.COMPLETE_REAL_FAILURE_BOUNDARIES:
+        rows[boundary] = {
+            "status": "passed",
+            "sourceProtected": True,
+            "noFalseSuccess": True,
+            "permanentTests": ["tests/example_test.go"],
+            "realFreeCAD": True,
+            "rehearsalCases": ["case"],
+        }
+    pre_runtime_failures = {
+        "invalid_dsl_syntax": {
+            "failedBeforeRuntime": True, "sourceProtected": True, "noRuntimeAttempt": True,
+        },
+        "unresolved_target": {
+            "failedBeforeRuntime": True, "sourceProtected": True, "noRuntimeAttempt": True,
+        },
+    }
+    real_failures = {}
+    for name, (stage, failure_class, failure_stage) in harness.COMPLETE_REAL_FAILURE_EXPECTATIONS.items():
+        real_failures[name] = {
+            "stage": stage,
+            "failureClass": failure_class,
+            "failureStage": failure_stage,
+            "messageContains": "failure",
+            "attemptID": "attempt",
+            "attemptPath": "/tmp/attempt",
+            "recordPackage": "/tmp/package",
+            "sourceProtected": True,
+            "noFalseSuccess": True,
+            "partialEvidence": True,
+        }
+    failure_matrix = {
+        "rowCount": len(harness.COMPLETE_REAL_FAILURE_BOUNDARIES),
+        "rows": rows,
+        "preRuntimeFailures": pre_runtime_failures,
+        "realFreeCADFailures": real_failures,
+        "sourceProtection": True,
+        "noFalseSuccess": True,
+        "partialEvidenceClosed": True,
+    }
+    return {
+        "schemaVersion": "1.0",
+        "status": "passed",
+        "runtime": str(runtime),
+        "freecadRepo": str(repo),
+        "freecadVersion": ["1", "1", "4"],
+        "scenarios": [
+            scenario("canonical_lifecycle_complete", canonical),
+            scenario("semantic_native_target_identity", target),
+            scenario("metadata_coexistence_complete", metadata),
+            scenario("metadata_pre_runtime_validation", pre_runtime),
+            scenario("metadata_real_freecad_failures", metadata_failures),
+            scenario("drawing_capture_relationships", drawings),
+            scenario("failure_rehearsal_matrix", failure_matrix),
+        ],
+    }
+
+
+def complete_real_facts(report, name):
+    for item in report["scenarios"]:
+        if item["name"] == name:
+            return item["facts"]
+    raise AssertionError(f"missing complete real scenario {name!r}")
+
+
+def complete_real_named_facts(name):
+    return lambda report: complete_real_facts(report, name)
+
+
+class CompleteRealModeValidationTests(unittest.TestCase):
+    def test_complete_real_requires_explicit_freecad_repo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            result = run_harness([
+                "--mode", "complete-real",
+                "--workspace", str(root / "ws"),
+                "--report", str(root / "report.json"),
+            ], timeout=60)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("complete-real requires explicit --freecad-repo", result.stderr)
+
+    def test_help_lists_complete_real_mode(self):
+        result = run_harness(["--help"], timeout=30)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("complete-real", result.stdout)
+
+    def test_fake_mode_report_has_no_complete_real_payload(self):
+        run = require_passed(self)
+        self.assertNotIn("realCompleteRehearsal", run["report"])
+        self.assertNotIn("complete-rehearsal", run["report_path"].read_text(encoding="utf-8"))
+
+
+class CompleteRealReportValidationTests(unittest.TestCase):
+    runtime = "/nix/store/complete/bin/parametron-freecad"
+    repo = "/workspace/parametron-freecad"
+
+    def report(self):
+        return complete_real_report(self.runtime, self.repo)
+
+    def validate(self, report):
+        return harness.validate_complete_real_report(
+            report, expected_runtime=self.runtime, expected_freecad_repo=self.repo)
+
+    def assert_rejected(self, mutate, contains):
+        report = self.report()
+        mutate(report)
+        with self.assertRaises(harness.ProofFailure) as context:
+            self.validate(report)
+        self.assertIn(contains, str(context.exception))
+
+    def test_valid_report_is_accepted(self):
+        summary = self.validate(self.report())
+        self.assertEqual(summary["status"], "passed")
+        self.assertEqual(summary["scenarioNames"], list(harness.COMPLETE_REAL_SCENARIOS))
+        self.assertTrue(summary["determinismVerified"])
+        self.assertTrue(summary["provenanceVerified"])
+        self.assertEqual(summary["failureMatrixRows"], list(harness.COMPLETE_REAL_FAILURE_BOUNDARIES))
+
+    def test_top_level_contract_rejections(self):
+        cases = [
+            ("schema", lambda r: r.__setitem__("schemaVersion", "2.0"), "schemaVersion"),
+            ("status", lambda r: r.__setitem__("status", "failed"), "status"),
+            ("runtime", lambda r: r.__setitem__("runtime", "/other"), "runtime"),
+            ("repo", lambda r: r.__setitem__("freecadRepo", "/other"), "freecadRepo"),
+            ("version", lambda r: r.__setitem__("freecadVersion", ["1", "1", "3"]), "freecadVersion"),
+            ("statusFalse", lambda r: r.__setitem__("status", True), "status"),
+        ]
+        for name, mutate, contains in cases:
+            with self.subTest(name=name):
+                self.assert_rejected(mutate, contains)
+
+    def test_scenario_contract_rejections(self):
+        cases = [
+            ("missingScenario", lambda r: r["scenarios"].pop(), "scenario order"),
+            ("extraScenario", lambda r: r["scenarios"].append({"name": "extra"}), "scenario order"),
+            ("reordered", lambda r: r["scenarios"].reverse(), "scenario order"),
+            ("failedStatus", lambda r: r["scenarios"][0].__setitem__("status", "failed"), "status"),
+            ("enginePath", lambda r: r["scenarios"][0].__setitem__("enginePath", "api"), "enginePath"),
+            ("factsMissing", lambda r: r["scenarios"][0].pop("facts"), "facts"),
+        ]
+        for name, mutate, contains in cases:
+            with self.subTest(name=name):
+                self.assert_rejected(mutate, contains)
+
+    def test_provenance_and_determinism_rejections(self):
+        cases = [
+            ("fixtureSha", lambda r: complete_real_named_facts("canonical_lifecycle_complete")(r).__setitem__("fixtureSourceSHA256", "bad"), "fixtureSourceSHA256"),
+            ("planHash", lambda r: complete_real_named_facts("canonical_lifecycle_complete")(r).__setitem__("planHash", "bad"), "planHash"),
+            ("jobID", lambda r: complete_real_named_facts("canonical_lifecycle_complete")(r).__setitem__("jobID", "bad"), "jobID"),
+            ("attemptPath", lambda r: complete_real_named_facts("canonical_lifecycle_complete")(r).__setitem__("attemptPath", "relative"), "attemptPath"),
+            ("recordPackage", lambda r: complete_real_named_facts("canonical_lifecycle_complete")(r).__setitem__("recordPackage", "relative"), "recordPackage"),
+            ("verification", lambda r: complete_real_named_facts("canonical_lifecycle_complete")(r).__setitem__("verificationOutcome", "pending"), "verificationOutcome"),
+            ("determinismMissing", lambda r: complete_real_named_facts("canonical_lifecycle_complete")(r).pop("determinism"), "determinism"),
+            ("determinismFalse", lambda r: complete_real_named_facts("canonical_lifecycle_complete")(r)["determinism"].__setitem__("planHashEqual", False), "planHashEqual"),
+            ("metadataDeterminismFalse", lambda r: complete_real_named_facts("metadata_coexistence_complete")(r)["determinism"].__setitem__("resultBytesEqual", False), "resultBytesEqual"),
+            ("letOverride", lambda r: complete_real_named_facts("canonical_lifecycle_complete")(r).__setitem__("letOverride", "x"), "letOverride"),
+            ("effectiveLength", lambda r: complete_real_named_facts("canonical_lifecycle_complete")(r).__setitem__("effectiveBoxLength", 1), "effectiveBoxLength"),
+            ("targetIdentity", lambda r: complete_real_named_facts("semantic_native_target_identity")(r).__setitem__("nativeTargets", ["Enclosure"]), "distinct"),
+            ("metadataCount", lambda r: complete_real_named_facts("metadata_coexistence_complete")(r).__setitem__("metadataEntryCount", 5), "metadataEntryCount"),
+            ("metadataIds", lambda r: complete_real_named_facts("metadata_coexistence_complete")(r).__setitem__("semanticMetadataIDs", ["meta.enclosure.mass"]), "semanticMetadataIDs"),
+        ]
+        for name, mutate, contains in cases:
+            with self.subTest(name=name):
+                self.assert_rejected(mutate, contains)
+
+    def test_metadata_drawing_and_failure_rejections(self):
+        cases = [
+            ("preRuntimeCount", lambda r: complete_real_named_facts("metadata_pre_runtime_validation")(r).__setitem__("cases", 8), "metadata_pre_runtime_validation.cases"),
+            ("preRuntimeCase", lambda r: complete_real_named_facts("metadata_pre_runtime_validation")(r).pop("missing_metadata"), "missing_metadata"),
+            ("metaFailureCount", lambda r: complete_real_named_facts("metadata_real_freecad_failures")(r).__setitem__("cases", 2), "metadata_real_freecad_failures.cases"),
+            ("metaFailureStage", lambda r: complete_real_named_facts("metadata_real_freecad_failures")(r)["missing_native_property"].__setitem__("stage", "runtime"), "stage"),
+            ("metaFailureProtected", lambda r: complete_real_named_facts("metadata_real_freecad_failures")(r)["missing_native_property"].__setitem__("sourceProtected", False), "sourceProtected"),
+            ("drawingFlag", lambda r: complete_real_named_facts("drawing_capture_relationships")(r).__setitem__("fixtureSyncVerified", False), "fixtureSyncVerified"),
+            ("drawingProjects", lambda r: complete_real_named_facts("drawing_capture_relationships")(r)["projects"].pop("zero-drawings"), "projects keys"),
+            ("drawingCount", lambda r: complete_real_named_facts("drawing_capture_relationships")(r)["projects"]["multiple-drawings"]["semanticProjection"].__setitem__("drawingCount", 1), "drawingCount"),
+            ("drawingDeterminism", lambda r: complete_real_named_facts("drawing_capture_relationships")(r)["projects"]["multiple-drawings"]["determinism"].__setitem__("jobIDEqual", False), "jobIDEqual"),
+            ("drawingProjectionFlag", lambda r: complete_real_named_facts("drawing_capture_relationships")(r)["projects"]["single-sheet"]["semanticProjection"].__setitem__("nativeIdentityExcludedJSON", False), "nativeIdentityExcludedJSON"),
+            ("failureRowCount", lambda r: complete_real_named_facts("failure_rehearsal_matrix")(r).__setitem__("rowCount", 7), "rowCount"),
+            ("failureRows", lambda r: complete_real_named_facts("failure_rehearsal_matrix")(r)["rows"].pop("unsafe_target_mutation"), "rows keys"),
+            ("failureRowStatus", lambda r: complete_real_named_facts("failure_rehearsal_matrix")(r)["rows"]["unsafe_target_mutation"].__setitem__("status", "failed"), "status"),
+            ("failureRowProtected", lambda r: complete_real_named_facts("failure_rehearsal_matrix")(r)["rows"]["unsafe_target_mutation"].__setitem__("sourceProtected", False), "sourceProtected"),
+            ("failureRowTests", lambda r: complete_real_named_facts("failure_rehearsal_matrix")(r)["rows"]["unsafe_target_mutation"].__setitem__("permanentTests", []), "permanentTests"),
+            ("failureRowCases", lambda r: complete_real_named_facts("failure_rehearsal_matrix")(r)["rows"]["unsafe_target_mutation"].__setitem__("rehearsalCases", []), "rehearsalCases"),
+            ("failurePreCase", lambda r: complete_real_named_facts("failure_rehearsal_matrix")(r)["preRuntimeFailures"]["invalid_dsl_syntax"].__setitem__("noRuntimeAttempt", False), "noRuntimeAttempt"),
+            ("failureRealStage", lambda r: complete_real_named_facts("failure_rehearsal_matrix")(r)["realFreeCADFailures"]["unsafe_target_deletion"].__setitem__("stage", "metadata"), "stage"),
+            ("failureRealClass", lambda r: complete_real_named_facts("failure_rehearsal_matrix")(r)["realFreeCADFailures"]["document_open_failure"].__setitem__("failureClass", "runtime"), "failureClass"),
+            ("failureRealStageName", lambda r: complete_real_named_facts("failure_rehearsal_matrix")(r)["realFreeCADFailures"]["document_open_failure"].__setitem__("failureStage", "runtime"), "failureStage"),
+            ("failureRealProtected", lambda r: complete_real_named_facts("failure_rehearsal_matrix")(r)["realFreeCADFailures"]["unsafe_target_deletion"].__setitem__("sourceProtected", False), "sourceProtected"),
+        ]
+        for name, mutate, contains in cases:
+            with self.subTest(name=name):
+                self.assert_rejected(mutate, contains)
+
+
+def complete_real_context(root):
+    freecad_repo = root / "parametron-freecad"
+    for relative in harness.COMPLETE_REAL_REQUIRED_FREE_CAD_FIXTURES:
+        path = freecad_repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"PK fixture")
+    engine_repo = root / "parametron-engine"
+    engine_repo.mkdir()
+    workspace = root / "workspace"
+    workspace.mkdir()
+    store = root / "store"
+    runtime = store / "bin" / "parametron-freecad"
+    runtime.parent.mkdir(parents=True)
+    runtime.write_text("#!/bin/sh\n", encoding="utf-8")
+    runtime.chmod(0o755)
+    ctx = harness.Context()
+    ctx.freecad_repo = freecad_repo
+    ctx.engine_repo = engine_repo
+    ctx.workspace = workspace
+    ctx.timeout = 30
+    return ctx, store, runtime
+
+
+class CompleteRealWrapperBehaviorTests(unittest.TestCase):
+    def test_missing_repo_or_fixtures_fails_before_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = harness.Context()
+            ctx.freecad_repo = root / "missing-freecad"
+            ctx.engine_repo = root / "engine"
+            ctx.workspace = root
+            ctx.timeout = 30
+            with mock.patch.object(harness, "run") as mocked_run:
+                with self.assertRaises(harness.ProofFailure) as context:
+                    harness.complete_real_proof(ctx)
+                self.assertIn("FreeCAD repository missing", str(context.exception))
+                mocked_run.assert_not_called()
+            ctx.freecad_repo.mkdir()
+            with mock.patch.object(harness, "run") as mocked_run:
+                with self.assertRaises(harness.ProofFailure) as context:
+                    harness.complete_real_proof(ctx)
+                self.assertIn("fixtures missing", str(context.exception))
+                mocked_run.assert_not_called()
+
+    def test_build_and_smoke_failures_are_explicit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx, store, runtime = complete_real_context(root)
+            with mock.patch.object(harness, "run",
+                                   side_effect=harness.ProofFailure("nix build failed")):
+                with self.assertRaises(harness.ProofFailure) as context:
+                    harness.complete_real_proof(ctx)
+                self.assertIn("nix build failed", str(context.exception))
+            with mock.patch.object(harness, "run", return_value=types.SimpleNamespace(
+                    stdout=str(root / "not-a-store") + "\n", stderr="", returncode=0)):
+                with self.assertRaises(harness.ProofFailure) as context:
+                    harness.complete_real_proof(ctx)
+                self.assertIn("not executable", str(context.exception))
+            smoke_bad = json.dumps({"status": "failed", "host": "freecadcmd", "freecadVersion": ["1", "1", "4"]})
+            responses = [
+                types.SimpleNamespace(stdout=str(store) + "\n", stderr="", returncode=0),
+                types.SimpleNamespace(stdout=smoke_bad, stderr="", returncode=0),
+            ]
+            with mock.patch.object(harness, "run", side_effect=responses):
+                with self.assertRaises(harness.ProofFailure) as context:
+                    harness.complete_real_proof(ctx)
+                self.assertIn("smoke failed", str(context.exception))
+
+    def test_go_test_failure_missing_or_malformed_report_and_stale_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx, store, runtime = complete_real_context(root)
+
+            def router(go_handler):
+                def fake_run(command, **kwargs):
+                    args = [str(item) for item in command]
+                    if args[:2] == ["nix", "build"]:
+                        return types.SimpleNamespace(stdout=str(store) + "\n", stderr="", returncode=0)
+                    if args[:2] == [str(runtime), "smoke"]:
+                        return types.SimpleNamespace(
+                            stdout=json.dumps({"status": "ok", "host": "freecadcmd",
+                                               "freecadVersion": ["1", "1", "4"]}),
+                            stderr="", returncode=0)
+                    if "go" in args and "test" in args:
+                        return go_handler(command, **kwargs)
+                    raise AssertionError(f"unexpected command: {args}")
+                return fake_run
+
+            rehearsal_root = ctx.workspace / "complete-rehearsal"
+            rehearsal_root.mkdir(parents=True)
+            (rehearsal_root / "complete-rehearsal-report.json").write_text(
+                json.dumps(complete_real_report(str(runtime), str(ctx.freecad_repo))), encoding="utf-8")
+
+            go_failed = types.SimpleNamespace(stdout="go test failed", stderr="failure", returncode=1)
+            with mock.patch.object(harness, "run", side_effect=router(lambda command, **kw: go_failed)):
+                with self.assertRaises(harness.ProofFailure) as context:
+                    harness.complete_real_proof(ctx)
+                self.assertIn("produced no report", str(context.exception))
+
+            def write_malformed(command, **kwargs):
+                Path(kwargs["env"]["PARAMETRON_FREECAD_COMPLETE_REHEARSAL_REPORT"]).write_text(
+                    "{not json", encoding="utf-8")
+                return types.SimpleNamespace(stdout="", stderr="", returncode=0)
+
+            with mock.patch.object(harness, "run", side_effect=router(write_malformed)):
+                with self.assertRaises(harness.ProofFailure) as context:
+                    harness.complete_real_proof(ctx)
+                self.assertIn("invalid JSON", str(context.exception))
+
+            def write_failed_report(command, **kwargs):
+                Path(kwargs["env"]["PARAMETRON_FREECAD_COMPLETE_REHEARSAL_REPORT"]).write_text(
+                    json.dumps({"status": "failed", "diagnostics": {"message": "boom"}}), encoding="utf-8")
+                return types.SimpleNamespace(stdout="", stderr="", returncode=1)
+
+            with mock.patch.object(harness, "run", side_effect=router(write_failed_report)):
+                with self.assertRaises(harness.ProofFailure) as context:
+                    harness.complete_real_proof(ctx)
+                self.assertIn("did not pass", str(context.exception))
+                self.assertIn("boom", str(context.exception))
+
+            def write_report(code):
+                def writer(command, **kwargs):
+                    Path(kwargs["env"]["PARAMETRON_FREECAD_COMPLETE_REHEARSAL_REPORT"]).write_text(
+                        json.dumps(complete_real_report(str(runtime), str(ctx.freecad_repo))), encoding="utf-8")
+                    return types.SimpleNamespace(stdout="", stderr="", returncode=code)
+                return writer
+
+            with mock.patch.object(harness, "run", side_effect=router(write_report(1))):
+                with self.assertRaises(harness.ProofFailure) as context:
+                    harness.complete_real_proof(ctx)
+                self.assertIn("go test failed", str(context.exception))
+
+            def write_invalid_report(command, **kwargs):
+                report = complete_real_report(str(runtime), str(ctx.freecad_repo))
+                report["scenarios"][0]["status"] = "failed"
+                Path(kwargs["env"]["PARAMETRON_FREECAD_COMPLETE_REHEARSAL_REPORT"]).write_text(
+                    json.dumps(report), encoding="utf-8")
+                return types.SimpleNamespace(stdout="", stderr="", returncode=0)
+
+            with mock.patch.object(harness, "run", side_effect=router(write_invalid_report)):
+                with self.assertRaises(harness.ProofFailure) as context:
+                    harness.complete_real_proof(ctx)
+                self.assertIn("status", str(context.exception))
+
+    def test_successful_wrapper_summary_and_source_boundaries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx, store, runtime = complete_real_context(root)
+
+            def fake_run(command, **kwargs):
+                args = [str(item) for item in command]
+                if args[:2] == ["nix", "build"]:
+                    return types.SimpleNamespace(stdout=str(store) + "\n", stderr="", returncode=0)
+                if args[:2] == [str(runtime), "smoke"]:
+                    return types.SimpleNamespace(
+                        stdout=json.dumps({"status": "ok", "host": "freecadcmd",
+                                           "freecadVersion": ["1", "1", "4", "Unknown"]}),
+                        stderr="", returncode=0)
+                if "go" in args and "test" in args:
+                    Path(kwargs["env"]["PARAMETRON_FREECAD_COMPLETE_REHEARSAL_REPORT"]).write_text(
+                        json.dumps(complete_real_report(str(runtime), str(ctx.freecad_repo))), encoding="utf-8")
+                    return types.SimpleNamespace(stdout="ok", stderr="", returncode=0)
+                raise AssertionError(f"unexpected command: {args}")
+
+            with mock.patch.object(harness, "run", side_effect=fake_run):
+                summary = harness.complete_real_proof(ctx)
+            self.assertEqual(summary["launcher"], "parametron-freecad")
+            self.assertEqual(summary["host"], "freecadcmd")
+            self.assertEqual(summary["goTestExit"], 0)
+            self.assertEqual(summary["scenarioNames"], list(harness.COMPLETE_REAL_SCENARIOS))
+            self.assertTrue(summary["determinismVerified"])
+            self.assertTrue(summary["provenanceVerified"])
+
+            source = Path(harness.__file__).read_text(encoding="utf-8")
+            function_start = source.index("def complete_real_proof(ctx):")
+            function_end = source.index("\n\ndef timeout_proof(ctx, runtime):", function_start)
+            function_source = source[function_start:function_end].lower()
+            for token in ("parametron_freecad_headless", "internal/engine/bridge",
+                          "legacy_observation_runner", "recordcontract", "recordemit",
+                          "recordmap", " pdm "):
+                self.assertNotIn(token, function_source)
+            self.assertIn("parametron_freecad_complete_rehearsal", function_source)
+            self.assertIn("testrealfreecadcompleterehearsal", function_source)
+            self.assertIn("parametron-freecad", function_source)
 
 if __name__ == "__main__":
     unittest.main()
