@@ -245,6 +245,7 @@ func TestRealFreeCADCompleteRehearsal(t *testing.T) {
 	c.record("metadata_pre_runtime_validation", "normal-cli-project", c.metadataPreRuntimeValidation())
 	c.record("metadata_real_freecad_failures", "normal-cli-project", c.metadataRuntimeFailures())
 	c.record("drawing_capture_relationships", "normal-cli-project", c.drawingCaptureRelationships())
+	c.record("failure_rehearsal_matrix", "normal-cli-project", c.failureRehearsalMatrix())
 }
 
 func (c *completeRehearsalContext) record(name, enginePath string, facts map[string]any) {
