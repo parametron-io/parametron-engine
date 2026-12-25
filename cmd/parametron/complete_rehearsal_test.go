@@ -244,6 +244,7 @@ func TestRealFreeCADCompleteRehearsal(t *testing.T) {
 	c.record("metadata_coexistence_complete", "normal-cli-project", c.metadataCoexistenceComplete())
 	c.record("metadata_pre_runtime_validation", "normal-cli-project", c.metadataPreRuntimeValidation())
 	c.record("metadata_real_freecad_failures", "normal-cli-project", c.metadataRuntimeFailures())
+	c.record("drawing_capture_relationships", "normal-cli-project", c.drawingCaptureRelationships())
 }
 
 func (c *completeRehearsalContext) record(name, enginePath string, facts map[string]any) {
@@ -341,7 +342,7 @@ func (c *completeRehearsalContext) validateFixtureSync() {
 
 func (c *completeRehearsalContext) stageProject(dest, fixtureRelative, dslName, dsl string) string {
 	c.t.Helper()
-	fixture := filepath.Join(c.repoRoot, "testdata", "projects", "freecad", "rehearsal", fixtureRelative)
+	fixture := filepath.Join(c.repoRoot, "testdata", "projects", "freecad", fixtureRelative)
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		c.t.Fatal(err)
 	}
@@ -455,7 +456,7 @@ func (c *completeRehearsalContext) canonicalLifecycleComplete() map[string]any {
 	c.t.Helper()
 	base := filepath.Join(c.workspace, "canonical-lifecycle")
 	projectDir := filepath.Join(base, "project")
-	c.stageProject(projectDir, "canonical-lifecycle", "cube.project.dsl", completeRehearsalCanonicalDSL)
+	c.stageProject(projectDir, "rehearsal/canonical-lifecycle", "cube.project.dsl", completeRehearsalCanonicalDSL)
 
 	fixtureSource := filepath.Join(c.repoRoot, "testdata", "projects", "freecad", "rehearsal", "canonical-lifecycle", "input", "cube.FCStd")
 	fixtureSourceHash := digestFile(c.t, fixtureSource)
@@ -672,7 +673,7 @@ func (c *completeRehearsalContext) semanticNativeTargetIdentity() map[string]any
 	c.t.Helper()
 	base := filepath.Join(c.workspace, "semantic-native-target-identity")
 	projectDir := filepath.Join(base, "project")
-	c.stageProject(projectDir, "metadata-coexistence", "metadata.project.dsl", completeRehearsalTargetDSL)
+	c.stageProject(projectDir, "rehearsal/metadata-coexistence", "metadata.project.dsl", completeRehearsalTargetDSL)
 	fixtureSource := filepath.Join(c.repoRoot, "testdata", "projects", "freecad", "rehearsal", "metadata-coexistence", "input", "metadata-coexistence.FCStd")
 	fixtureSourceHash := digestFile(c.t, fixtureSource)
 	sourcePath := filepath.Join(projectDir, "input", "metadata-coexistence.FCStd")

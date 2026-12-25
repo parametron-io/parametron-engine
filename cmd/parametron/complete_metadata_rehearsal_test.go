@@ -15,7 +15,7 @@ func (c *completeRehearsalContext) metadataCoexistenceComplete() map[string]any 
 	c.t.Helper()
 	base := filepath.Join(c.workspace, "metadata-coexistence")
 	projectDir := filepath.Join(base, "project")
-	c.stageProject(projectDir, "metadata-coexistence", "metadata.project.dsl", "")
+	c.stageProject(projectDir, "rehearsal/metadata-coexistence", "metadata.project.dsl", "")
 
 	fixtureSource := filepath.Join(c.repoRoot, "testdata", "projects", "freecad", "rehearsal", "metadata-coexistence", "input", "metadata-coexistence.FCStd")
 	fixtureSourceHash := digestFile(c.t, fixtureSource)
@@ -420,7 +420,7 @@ func (c *completeRehearsalContext) metadataPreRuntimeValidation() map[string]any
 	facts := map[string]any{"cases": len(cases)}
 	for _, tc := range cases {
 		projectDir := filepath.Join(c.workspace, "metadata-pre-runtime-validation", tc.name, "project")
-		c.stageProject(projectDir, "metadata-coexistence", "metadata.project.dsl", completeRehearsalMetadataValidationDSL(tc.dslBody))
+		c.stageProject(projectDir, "rehearsal/metadata-coexistence", "metadata.project.dsl", completeRehearsalMetadataValidationDSL(tc.dslBody))
 		if tc.mutateCapture != nil {
 			completeRehearsalMutateProjectJSON(c.t, filepath.Join(projectDir, "prm.cad.json"), tc.mutateCapture)
 		}
@@ -499,7 +499,7 @@ func (c *completeRehearsalContext) metadataRuntimeFailures() map[string]any {
 	facts := map[string]any{"cases": len(cases)}
 	for _, tc := range cases {
 		projectDir := filepath.Join(c.workspace, "metadata-runtime-failures", tc.name, "project")
-		c.stageProject(projectDir, "metadata-coexistence", "metadata.project.dsl", completeRehearsalMetadataValidationDSL(tc.dslBody))
+		c.stageProject(projectDir, "rehearsal/metadata-coexistence", "metadata.project.dsl", completeRehearsalMetadataValidationDSL(tc.dslBody))
 		if tc.mutateCapture != nil {
 			completeRehearsalMutateProjectJSON(c.t, filepath.Join(projectDir, "prm.cad.json"), tc.mutateCapture)
 		}
